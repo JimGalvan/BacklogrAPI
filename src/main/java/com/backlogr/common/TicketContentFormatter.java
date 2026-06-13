@@ -18,6 +18,8 @@ public class TicketContentFormatter {
     public String formatComments(List<TicketCommentResponse> comments) {
         if (comments.isEmpty()) return "No comments.";
 
+        // TODO: remove magic numbers
+        // TODO: cache repeated data
         return IntStream.range(0, comments.size())
                 .mapToObj(index -> {
                     TicketCommentResponse comment = comments.get(index);
@@ -29,6 +31,7 @@ public class TicketContentFormatter {
                 .collect(Collectors.joining("\n"));
     }
 
+    // TODO: refactor this function, is too specific to Jira and complex
     /**
      * Recursively walks a JsonNode produced by Jira's Atlassian Document Format
      * and returns the visible plain text, preserving paragraph and list breaks.

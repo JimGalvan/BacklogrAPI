@@ -20,6 +20,7 @@ dependencies {
     implementation 'io.quarkus:quarkus-smallrye-jwt'
     implementation 'io.quarkus:quarkus-jdbc-postgresql'
     implementation 'org.mindrot:jbcrypt:0.4'
+    implementation 'com.google.genai:google-genai:1.0.0'
     // SQLite for local dev/test
     implementation 'org.xerial:sqlite-jdbc:3.47.1.0'
     implementation 'org.hibernate.orm:hibernate-community-dialects'

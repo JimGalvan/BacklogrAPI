@@ -21,6 +21,7 @@ import org.jboss.logging.Logger;
 import java.util.List;
 import java.util.UUID;
 
+// TODO: Refactor User prompt creation to use a agnostic factory and build them dynamically
 @ApplicationScoped
 public class AiCore extends BaseCore {
 
@@ -151,7 +152,7 @@ public class AiCore extends BaseCore {
     }
 
     private AiService getAiService() {
-        return AiServiceFactory.build(AiModelProvider.OLLAMA)
+        return AiServiceFactory.build(AiModelProvider.GEMINI)
                 .orElseThrow(() -> new WebApplicationException("AI service not available.", 503));
     }
 
