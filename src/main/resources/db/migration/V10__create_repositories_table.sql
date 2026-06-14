@@ -1,0 +1,20 @@
+CREATE TABLE repositories (
+    id               UUID                     NOT NULL,
+    created_at       TIMESTAMP WITH TIME ZONE NOT NULL,
+    last_modified_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    workspace_id     UUID                     NOT NULL,
+    added_by         UUID,
+    provider         VARCHAR(255)             NOT NULL,
+    external_repository_id VARCHAR(255)        NOT NULL,
+    name             VARCHAR(255)             NOT NULL,
+    organization     VARCHAR(255)             NOT NULL,
+    project_reference VARCHAR(255),
+    default_branch   VARCHAR(255),
+    remote_url       TEXT                     NOT NULL,
+    web_url          TEXT,
+    status           VARCHAR(255)             NOT NULL,
+    CONSTRAINT pk_repositories PRIMARY KEY (id),
+    CONSTRAINT uq_repository_workspace_provider_external UNIQUE (workspace_id, provider, external_repository_id),
+    CONSTRAINT fk_repositories_workspace FOREIGN KEY (workspace_id) REFERENCES workspaces (id),
+    CONSTRAINT fk_repositories_added_by  FOREIGN KEY (added_by)     REFERENCES users (id) ON DELETE SET NULL
+);
