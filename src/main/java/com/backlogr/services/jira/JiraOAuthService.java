@@ -1,7 +1,9 @@
 package com.backlogr.services.jira;
 
 import com.backlogr.domain.entities.user.User;
-import com.backlogr.domain.entities.user.UserIntegration;
+import com.backlogr.domain.entities.connection.Connection;
+import com.backlogr.domain.enums.AuthMethod;
+import com.backlogr.domain.enums.ConnectionStatus;
 import com.backlogr.domain.enums.Provider;
 import com.backlogr.services.core.clients.AtlassianAuthClient;
 import com.backlogr.services.core.clients.AtlassianResourceClient;
@@ -10,7 +12,7 @@ import com.backlogr.domain.dto.jira.AtlassianTokenResponse;
 import com.backlogr.domain.model.AuthTokens;
 import com.backlogr.domain.dto.auth.TokenExchangeRequest;
 import com.backlogr.domain.dto.auth.TokenRefreshRequest;
-import com.backlogr.repository.user.UserIntegrationRepository;
+import com.backlogr.repository.connection.ConnectionRepository;
 import com.backlogr.repository.user.UserRepository;
 import com.backlogr.common.Result;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -36,7 +38,7 @@ public class JiraOAuthService {
     UserRepository userRepository;
 
     @Inject
-    UserIntegrationRepository userIntegrationRepository;
+    ConnectionRepository connectionRepository;
 
     @Inject
     @ConfigProperty(name = "jira.oauth.client-id")
@@ -79,24 +81,26 @@ public class JiraOAuthService {
 
         AtlassianResource resource = resources.getFirst();
 
-        UserIntegration integration = userIntegrationRepository
+        Connection integration = connectionRepository
                 .findByUserAndProvider(user, Provider.JIRA)
                 .orElse(null);
 
         boolean isNew = integration == null;
         if (isNew) {
-            integration = new UserIntegration();
+            integration = new Connection();
             integration.user = user;
             integration.provider = Provider.JIRA;
+            integration.authMethod = AuthMethod.OAUTH;
+            integration.status = ConnectionStatus.ACTIVE;
         }
 
-        integration.accessToken = tokens.accessToken();
-        integration.refreshToken = tokens.refreshToken();
-        integration.cloudId = resource.id();
-        integration.tokenExpiry = Instant.now().plusSeconds(tokens.expiresIn());
+        integration.accessCredential = tokens.accessToken();
+        integration.refreshCredential = tokens.refreshToken();
+        integration.legacyContextId = resource.id();
+        integration.credentialExpiry = Instant.now().plusSeconds(tokens.expiresIn());
 
         if (isNew) {
-            userIntegrationRepository.persist(integration);
+            connectionRepository.persist(integration);
         }
 
         return Result.ok("Jira connected successfully.");

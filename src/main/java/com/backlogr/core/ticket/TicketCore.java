@@ -2,9 +2,10 @@ package com.backlogr.core.ticket;
 
 import com.backlogr.core.BaseCore;
 import com.backlogr.core.auth.AuthTokenManager;
+import com.backlogr.core.provider.ProviderCore;
 import com.backlogr.core.ticket.TicketUrlParser.ParsedTicketUrl;
 import com.backlogr.domain.entities.ticket.Ticket;
-import com.backlogr.domain.entities.user.UserIntegration;
+import com.backlogr.domain.entities.connection.Connection;
 import com.backlogr.domain.dto.ticket.TicketImportRequest;
 import com.backlogr.domain.dto.ticket.TicketAggregateResponse;
 import com.backlogr.domain.dto.ticket.TicketCommentResponse;
@@ -14,11 +15,11 @@ import com.backlogr.domain.model.AuthTokens;
 import com.backlogr.domain.model.TicketComment;
 import com.backlogr.domain.model.TicketData;
 import com.backlogr.services.core.ProviderService;
-import com.backlogr.services.core.factories.ProviderFactory;
+import com.backlogr.services.core.ProviderServiceResolver;
 import com.backlogr.domain.mapper.TicketDataMapper;
 import com.backlogr.domain.mapper.TicketMapper;
 import com.backlogr.repository.ticket.TicketRepository;
-import com.backlogr.repository.user.UserIntegrationRepository;
+import com.backlogr.repository.connection.ConnectionRepository;
 import com.backlogr.common.Result;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -38,10 +39,16 @@ public class TicketCore extends BaseCore {
     TicketRepository ticketRepository;
 
     @Inject
-    UserIntegrationRepository userIntegrationRepository;
+    ConnectionRepository connectionRepository;
 
     @Inject
     AuthTokenManager authTokenManager;
+
+    @Inject
+    ProviderServiceResolver providerServiceResolver;
+
+    @Inject
+    ProviderCore providerCore;
 
     @Inject
     TicketMapper ticketMapper;
@@ -62,33 +69,35 @@ public class TicketCore extends BaseCore {
         }
 
         Provider ticketProvider = parsed.getProvider();
+        Result<Void> availability = providerCore.requireAvailable(ticketProvider);
+        if (!availability.isSuccess()) return availability.asError();
         if (ticketRepository.existsByTicketKeyAndWorkspaceId(parsed.getKey(), workspaceId)) {
             return Result.conflict("Ticket " + parsed.getKey() + " has already been imported into this workspace.");
         }
 
-        ProviderService providerService = ProviderFactory.build(ticketProvider).orElse(null);
+        ProviderService providerService = providerServiceResolver.resolve(ticketProvider).orElse(null);
         if (providerService == null) {
             return Result.badRequest("No integration available for source: " + ticketProvider);
         }
 
-        UserIntegration userIntegration = userIntegrationRepository
+        Connection connection = connectionRepository
                 .findByUserIdAndProvider(userId, providerService.getProvider())
                 .orElse(null);
 
-        if (userIntegration == null) {
+        if (connection == null) {
             return Result.badRequest("No " + ticketProvider + " account connected. Please connect your account first.");
         }
 
-        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(userIntegration, providerService);
+        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(connection, providerService);
         if (!tokenResult.isSuccess()) {
             return Result.badRequest(ticketProvider + " session expired. Please reconnect your account.");
         }
         AuthTokens tokens = tokenResult.getValue();
-        userIntegration.accessToken = tokens.accessToken();
-        userIntegration.refreshToken = tokens.refreshToken();
-        userIntegration.tokenExpiry = tokens.tokenExpiry();
+        connection.accessCredential = tokens.accessToken();
+        connection.refreshCredential = tokens.refreshToken();
+        connection.credentialExpiry = tokens.tokenExpiry();
 
-        Result<TicketData> fetchResult = providerService.fetch(parsed.getKey(), userIntegration.cloudId, tokens.accessToken());
+        Result<TicketData> fetchResult = providerService.fetch(parsed.getKey(), connection.legacyContextId, tokens.accessToken());
         if (!fetchResult.isSuccess()) {
             return Result.internalError(fetchResult.getMessage());
         }
@@ -122,26 +131,26 @@ public class TicketCore extends BaseCore {
 
         Ticket ticket = ticketResult.getValue();
 
-        ProviderService providerService = ProviderFactory.build(ticket.getProvider()).orElse(null);
+        ProviderService providerService = providerServiceResolver.resolve(ticket.getProvider()).orElse(null);
         if (providerService == null) return Result.notFound("Provider client not found");
 
-        UserIntegration userIntegration = userIntegrationRepository
+        Connection connection = connectionRepository
                 .findByUserIdAndProvider(userId, providerService.getProvider())
                 .orElse(null);
 
-        if (userIntegration == null) return Result.notFound("user integration client not found");
+        if (connection == null) return Result.notFound("user integration client not found");
 
-        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(userIntegration, providerService);
+        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(connection, providerService);
         if (!tokenResult.isSuccess()) {
             logger.warnf("Token resolution failed for user %s on provider %s", userId, ticket.provider);
             return Result.badRequest(ticket.provider + " session expired. Please reconnect your account.");
         }
         AuthTokens tokens = tokenResult.getValue();
-        userIntegration.accessToken = tokens.accessToken();
-        userIntegration.refreshToken = tokens.refreshToken();
-        userIntegration.tokenExpiry = tokens.tokenExpiry();
+        connection.accessCredential = tokens.accessToken();
+        connection.refreshCredential = tokens.refreshToken();
+        connection.credentialExpiry = tokens.tokenExpiry();
 
-        Result<TicketData> dataResult = providerService.fetch(ticket.ticketKey, userIntegration.cloudId, tokens.accessToken());
+        Result<TicketData> dataResult = providerService.fetch(ticket.ticketKey, connection.legacyContextId, tokens.accessToken());
         if (!dataResult.isSuccess()) {
             logger.errorf("Failed to fetch ticket %s from provider %s: %s", ticketKey, ticket.provider, dataResult.getMessage());
             return Result.internalError(dataResult.getMessage());
@@ -171,24 +180,24 @@ public class TicketCore extends BaseCore {
 
         Ticket ticket = ticketResult.getValue();
 
-        ProviderService providerService = ProviderFactory.build(ticket.getProvider()).orElse(null);
+        ProviderService providerService = providerServiceResolver.resolve(ticket.getProvider()).orElse(null);
         if (providerService == null) return Result.notFound("Provider client not found");
 
-        UserIntegration userIntegration = userIntegrationRepository
+        Connection connection = connectionRepository
                 .findByUserIdAndProvider(userId, providerService.getProvider())
                 .orElse(null);
-        if (userIntegration == null) return Result.notFound("User integration not found");
+        if (connection == null) return Result.notFound("User integration not found");
 
-        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(userIntegration, providerService);
+        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(connection, providerService);
         if (!tokenResult.isSuccess()) {
             return Result.badRequest(ticket.provider + " session expired. Please reconnect your account.");
         }
         AuthTokens tokens = tokenResult.getValue();
-        userIntegration.accessToken = tokens.accessToken();
-        userIntegration.refreshToken = tokens.refreshToken();
-        userIntegration.tokenExpiry = tokens.tokenExpiry();
+        connection.accessCredential = tokens.accessToken();
+        connection.refreshCredential = tokens.refreshToken();
+        connection.credentialExpiry = tokens.tokenExpiry();
 
-        Result<List<TicketComment>> commentsResult = providerService.fetchComments(ticket.ticketKey, userIntegration.cloudId, tokens.accessToken());
+        Result<List<TicketComment>> commentsResult = providerService.fetchComments(ticket.ticketKey, connection.legacyContextId, tokens.accessToken());
         if (!commentsResult.isSuccess()) return Result.internalError(commentsResult.getMessage());
 
         List<TicketCommentResponse> response = commentsResult.getValue().stream()

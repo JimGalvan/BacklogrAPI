@@ -1,10 +1,17 @@
 package com.backlogr.core.auth;
 
+import com.backlogr.core.user.UserCore;
+import com.backlogr.domain.dto.auth.RegistrationResponse;
+import com.backlogr.domain.dto.user.CreateUserRequest;
+import com.backlogr.domain.dto.user.UserResponse;
 import com.backlogr.domain.entities.user.User;
 import com.backlogr.domain.dto.auth.LoginRequest;
 import com.backlogr.domain.dto.auth.LoginResponse;
 import com.backlogr.domain.dto.auth.RefreshRequest;
+import com.backlogr.domain.entities.workspace.Workspace;
+import com.backlogr.domain.mapper.WorkspaceMapper;
 import com.backlogr.repository.user.UserRepository;
+import com.backlogr.repository.workspace.WorkspaceRepository;
 import com.backlogr.common.Result;
 import io.smallrye.jwt.build.Jwt;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -24,6 +31,34 @@ public class AuthCore {
 
     @Inject
     UserRepository userRepository;
+
+    @Inject
+    UserCore userCore;
+
+    @Inject
+    WorkspaceRepository workspaceRepository;
+
+    @Inject
+    WorkspaceMapper workspaceMapper;
+
+    @Transactional
+    public Result<RegistrationResponse> register(CreateUserRequest request) {
+        Result<UserResponse> createdUser = userCore.createUser(request);
+        if (!createdUser.isSuccess()) {
+            return createdUser.asError();
+        }
+
+        User user = userRepository.findByEmail(request.email()).orElseThrow();
+        Workspace workspace = workspaceRepository.findFirstByOwnerId(user.id).orElseThrow();
+        LoginResponse tokens = issueTokens(user);
+
+        return Result.created(new RegistrationResponse(
+                createdUser.getValue(),
+                tokens.token(),
+                tokens.refreshToken(),
+                workspaceMapper.toResponse(workspace)
+        ));
+    }
 
     @Transactional
     public Result<LoginResponse> login(LoginRequest request) {

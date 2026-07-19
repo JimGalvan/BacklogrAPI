@@ -3,9 +3,11 @@ package com.backlogr.domain.enums;
 import java.util.Set;
 
 public enum Provider {
+    GITHUB(ProviderCapability.WORK_ITEM_TRACKING, ProviderCapability.SOURCE_CONTROL),
     JIRA(ProviderCapability.WORK_ITEM_TRACKING),
     MANUAL(ProviderCapability.WORK_ITEM_TRACKING),
     AZURE_DEVOPS(ProviderCapability.WORK_ITEM_TRACKING, ProviderCapability.SOURCE_CONTROL),
+    FIGMA,
     UNKNOWN;
 
     private final Set<ProviderCapability> capabilities;

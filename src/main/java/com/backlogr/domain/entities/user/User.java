@@ -25,4 +25,7 @@ public class User extends BaseEntity {
 
     @Column(name = "refresh_token_expiry")
     public Instant refreshTokenExpiry;
+
+    @Column(name = "onboarding_completed_at")
+    public Instant onboardingCompletedAt;
 }

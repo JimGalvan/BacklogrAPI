@@ -5,6 +5,8 @@ import com.backlogr.core.auth.AuthCore;
 import com.backlogr.domain.dto.auth.LoginRequest;
 import com.backlogr.domain.dto.auth.LoginResponse;
 import com.backlogr.domain.dto.auth.RefreshRequest;
+import com.backlogr.domain.dto.auth.RegistrationResponse;
+import com.backlogr.domain.dto.user.CreateUserRequest;
 import com.backlogr.common.HttpStatus;
 import com.backlogr.common.Result;
 import io.quarkus.security.Authenticated;
@@ -40,6 +42,26 @@ public class AuthController extends BaseController {
 
     @Inject
     JsonWebToken jwt;
+
+    @POST
+    @Path("/register")
+    @Operation(
+        summary = "Register",
+        description = "Atomically creates a user and default workspace, then returns an authenticated session."
+    )
+    @APIResponses({
+        @APIResponse(
+            responseCode = HttpStatus.CREATED,
+            description = HttpStatus.Description.CREATED,
+            content = @Content(schema = @Schema(implementation = RegistrationResponse.class))
+        ),
+        @APIResponse(responseCode = HttpStatus.CONFLICT, description = HttpStatus.Description.CONFLICT),
+        @APIResponse(responseCode = HttpStatus.UNPROCESSABLE_ENTITY, description = HttpStatus.Description.UNPROCESSABLE_ENTITY)
+    })
+    public Response register(@Valid CreateUserRequest request) {
+        Result<RegistrationResponse> result = authCore.register(request);
+        return toResponse(result);
+    }
 
     @POST
     @Path("/login")

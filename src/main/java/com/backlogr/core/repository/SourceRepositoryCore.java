@@ -2,17 +2,18 @@ package com.backlogr.core.repository;
 
 import com.backlogr.common.Result;
 import com.backlogr.core.BaseCore;
+import com.backlogr.core.provider.ProviderCore;
 import com.backlogr.domain.dto.repository.AddSourceRepositoryRequest;
 import com.backlogr.domain.dto.repository.SourceRepositoryResponse;
 import com.backlogr.domain.mapper.SourceRepositoryMapper;
 import com.backlogr.domain.entities.sourcerepository.SourceRepository;
-import com.backlogr.domain.entities.user.UserIntegration;
+import com.backlogr.domain.entities.connection.Connection;
 import com.backlogr.domain.enums.Provider;
 import com.backlogr.domain.enums.RepositoryStatus;
 import com.backlogr.domain.model.SourceRepositoryMetadata;
 import com.backlogr.domain.model.SourceRepositoryPath;
 import com.backlogr.repository.sourcerepository.SourceRepositoryRepository;
-import com.backlogr.repository.user.UserIntegrationRepository;
+import com.backlogr.repository.connection.ConnectionRepository;
 import com.backlogr.services.sourcerepository.SourceRepositoryProviderResolver;
 import com.backlogr.services.sourcerepository.SourceRepositoryProviderService;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -31,7 +32,10 @@ public class SourceRepositoryCore extends BaseCore {
     SourceRepositoryProviderResolver sourceRepositoryProviderResolver;
 
     @Inject
-    UserIntegrationRepository userIntegrationRepository;
+    ConnectionRepository connectionRepository;
+
+    @Inject
+    ProviderCore providerCore;
 
     @Inject
     SourceRepositoryRepository sourceRepositoryRepository;
@@ -56,11 +60,13 @@ public class SourceRepositoryCore extends BaseCore {
         SourceRepositoryProviderService sourceRepositoryProvider = sourceRepositoryProviderResolver.findByHostUrl(sourceRepositoryUrl).orElse(null);
         if (sourceRepositoryProvider == null) {
             // TODO: This has hardcoded supported providers, update it to use dynamic
-            return Result.badRequest("Unsupported repository host. Supported: Azure DevOps (dev.azure.com).");
+            return Result.badRequest("Unsupported repository host.");
         }
 
         Provider provider = sourceRepositoryProvider.getProvider();
-        UserIntegration integration = userIntegrationRepository
+        Result<Void> availability = providerCore.requireAvailable(provider);
+        if (!availability.isSuccess()) return availability.asError();
+        Connection integration = connectionRepository
                 .findByUserIdAndProvider(userId, provider)
                 .orElse(null);
 
@@ -77,7 +83,7 @@ public class SourceRepositoryCore extends BaseCore {
 
         SourceRepositoryMetadata repositoryMetadata;
         try {
-            repositoryMetadata = sourceRepositoryProvider.fetchMetadata(repositoryPath, integration.accessToken);
+            repositoryMetadata = sourceRepositoryProvider.fetchMetadata(repositoryPath, integration.accessCredential);
         } catch (WebApplicationException exception) {
             int status = exception.getResponse().getStatus();
             if (status == 401 || status == 403) {

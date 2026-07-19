@@ -1,6 +1,8 @@
 package com.backlogr.core.auth;
 
 import com.backlogr.common.auth.ExternalAuthConstants;
+import com.backlogr.core.provider.ProviderCore;
+import com.backlogr.domain.enums.Provider;
 import com.backlogr.services.jira.JiraOAuthService;
 import com.backlogr.services.jira.JiraOAuthStateService;
 import com.backlogr.common.Result;
@@ -24,6 +26,9 @@ public class ExternalAuthCore {
     JiraOAuthService jiraOAuthService;
 
     @Inject
+    ProviderCore providerCore;
+
+    @Inject
     @ConfigProperty(name = "jira.oauth.client-id")
     String clientId;
 
@@ -34,6 +39,10 @@ public class ExternalAuthCore {
     public Result<URI> buildAuthorizationUrl(UUID userId, String provider) {
         if (!"jira".equals(provider)) {
             return Result.notFound("Unsupported provider: " + provider);
+        }
+        Result<Void> availability = providerCore.requireAvailable(Provider.JIRA);
+        if (!availability.isSuccess()) {
+            return availability.asError();
         }
         String state = stateService.generateState(userId);
         String url = ExternalAuthConstants.ATLASSIAN_AUTH_URL
@@ -50,6 +59,10 @@ public class ExternalAuthCore {
     public Result<String> handleCallback(String provider, String code, String state) {
         if (!"jira".equals(provider)) {
             return Result.notFound("Unsupported provider: " + provider);
+        }
+        Result<Void> availability = providerCore.requireAvailable(Provider.JIRA);
+        if (!availability.isSuccess()) {
+            return availability.asError();
         }
         if (state == null || state.isBlank()) {
             return Result.badRequest("Missing state parameter.");

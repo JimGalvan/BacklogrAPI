@@ -1,6 +1,6 @@
 package com.backlogr.core.auth;
 
-import com.backlogr.domain.entities.user.UserIntegration;
+import com.backlogr.domain.entities.connection.Connection;
 import com.backlogr.domain.model.AuthTokens;
 import com.backlogr.services.core.ProviderService;
 import com.backlogr.common.Result;
@@ -14,18 +14,18 @@ public class AuthTokenManager {
     /**
      * Returns valid tokens for the given integration, refreshing them via the provider if expired or expiring within 5 minutes.
      */
-    public Result<AuthTokens> resolveToken(UserIntegration userIntegration, ProviderService providerService) {
-        boolean tokenExpiredOrExpiringSoon = userIntegration.tokenExpiry == null
-                || userIntegration.tokenExpiry.isBefore(Instant.now().plusSeconds(300));
+    public Result<AuthTokens> resolveToken(Connection connection, ProviderService providerService) {
+        boolean tokenExpiredOrExpiringSoon = connection.credentialExpiry == null
+                || connection.credentialExpiry.isBefore(Instant.now().plusSeconds(300));
 
         if (!tokenExpiredOrExpiringSoon) {
             return Result.ok(new AuthTokens(
-                    userIntegration.accessToken,
-                    userIntegration.refreshToken,
-                    userIntegration.tokenExpiry
+                    connection.accessCredential,
+                    connection.refreshCredential,
+                    connection.credentialExpiry
             ));
         }
 
-        return providerService.refreshToken(userIntegration.refreshToken);
+        return providerService.refreshToken(connection.refreshCredential);
     }
 }

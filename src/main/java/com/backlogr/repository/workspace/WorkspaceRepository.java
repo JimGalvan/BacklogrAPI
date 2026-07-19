@@ -19,4 +19,8 @@ public class WorkspaceRepository implements PanacheRepository<Workspace> {
         if (ids.isEmpty()) return List.of();
         return list("id IN ?1", ids);
     }
+
+    public Optional<Workspace> findFirstByOwnerId(UUID ownerId) {
+        return find("ownerId", ownerId).firstResultOptional();
+    }
 }
