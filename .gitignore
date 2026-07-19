@@ -45,4 +45,6 @@ src/main/resources/privateKey.pem
 /backlogr-dev.db
 /src/main/resources/publicKey.pem
 /.claude/
-/docs/
+/docs/*
+!/docs/ARCHITECTURE.md
+!/docs/MVP_TICKET_11_BOUNDED_CONTEXT_PACKAGES.md
