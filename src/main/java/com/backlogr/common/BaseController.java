@@ -1,7 +1,5 @@
-package com.backlogr.common.http;
+package com.backlogr.common;
 
-import com.backlogr.common.ErrorResponse;
-import com.backlogr.common.Result;
 import jakarta.ws.rs.core.Response;
 
 public abstract class BaseController {

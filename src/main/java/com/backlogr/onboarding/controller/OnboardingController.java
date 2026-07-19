@@ -2,7 +2,7 @@ package com.backlogr.onboarding.controller;
 
 import com.backlogr.common.HttpStatus;
 import com.backlogr.common.Result;
-import com.backlogr.common.http.BaseController;
+import com.backlogr.common.BaseController;
 import com.backlogr.onboarding.core.OnboardingCore;
 import com.backlogr.onboarding.domain.OnboardingResponse;
 import io.quarkus.security.Authenticated;

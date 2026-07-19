@@ -1,10 +1,7 @@
 package com.backlogr.connections.domain;
 
-import com.backlogr.common.persistence.BaseEntity;
+import com.backlogr.common.BaseEntity;
 import com.backlogr.accounts.domain.User;
-import com.backlogr.connections.domain.AuthMethod;
-import com.backlogr.connections.domain.ConnectionStatus;
-import com.backlogr.connections.domain.Provider;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

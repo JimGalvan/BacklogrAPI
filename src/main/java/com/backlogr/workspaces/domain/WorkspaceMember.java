@@ -1,6 +1,6 @@
 package com.backlogr.workspaces.domain;
 
-import com.backlogr.common.persistence.BaseEntity;
+import com.backlogr.common.BaseEntity;
 import com.backlogr.accounts.domain.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

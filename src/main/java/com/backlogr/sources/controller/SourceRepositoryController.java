@@ -2,7 +2,7 @@ package com.backlogr.sources.controller;
 
 import com.backlogr.common.HttpStatus;
 import com.backlogr.common.Result;
-import com.backlogr.common.http.BaseController;
+import com.backlogr.common.BaseController;
 import com.backlogr.sources.core.SourceRepositoryCore;
 import com.backlogr.sources.domain.dto.AddSourceRepositoryRequest;
 import com.backlogr.sources.domain.dto.SourceRepositoryResponse;

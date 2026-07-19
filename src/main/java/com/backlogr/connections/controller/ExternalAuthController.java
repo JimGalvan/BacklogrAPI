@@ -1,6 +1,6 @@
 package com.backlogr.connections.controller;
 
-import com.backlogr.common.http.BaseController;
+import com.backlogr.common.BaseController;
 import com.backlogr.connections.core.ExternalAuthCore;
 import com.backlogr.common.HttpStatus;
 import com.backlogr.common.Result;

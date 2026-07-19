@@ -1,4 +1,4 @@
-package com.backlogr.common.persistence;
+package com.backlogr.common;
 
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import jakarta.persistence.Column;

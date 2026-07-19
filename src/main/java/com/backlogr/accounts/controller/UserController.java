@@ -1,6 +1,6 @@
 package com.backlogr.accounts.controller;
 
-import com.backlogr.common.http.BaseController;
+import com.backlogr.common.BaseController;
 import com.backlogr.accounts.core.UserCore;
 import com.backlogr.workspaces.core.WorkspaceCore;
 import com.backlogr.accounts.domain.dto.CreateUserRequest;

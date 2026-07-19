@@ -1,4 +1,4 @@
-package com.backlogr.common.http;
+package com.backlogr.common;
 
 import io.vertx.ext.web.RoutingContext;
 import jakarta.inject.Inject;

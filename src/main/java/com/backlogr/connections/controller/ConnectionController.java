@@ -1,6 +1,6 @@
 package com.backlogr.connections.controller;
 
-import com.backlogr.common.http.BaseController;
+import com.backlogr.common.BaseController;
 import com.backlogr.connections.core.ConnectionCore;
 import io.quarkus.security.Authenticated;
 import io.smallrye.common.annotation.RunOnVirtualThread;

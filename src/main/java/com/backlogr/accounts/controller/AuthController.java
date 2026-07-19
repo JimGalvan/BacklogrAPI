@@ -1,6 +1,6 @@
 package com.backlogr.accounts.controller;
 
-import com.backlogr.common.http.BaseController;
+import com.backlogr.common.BaseController;
 import com.backlogr.accounts.core.AuthCore;
 import com.backlogr.accounts.domain.dto.LoginRequest;
 import com.backlogr.accounts.domain.dto.LoginResponse;

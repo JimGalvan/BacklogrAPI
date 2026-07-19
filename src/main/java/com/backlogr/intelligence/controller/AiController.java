@@ -1,6 +1,6 @@
 package com.backlogr.intelligence.controller;
 
-import com.backlogr.common.http.BaseController;
+import com.backlogr.common.BaseController;
 import com.backlogr.intelligence.core.AiCore;
 import io.quarkus.security.Authenticated;
 import io.smallrye.common.annotation.Blocking;

@@ -1,6 +1,6 @@
 package com.backlogr.workspaces.controller;
 
-import com.backlogr.common.http.BaseController;
+import com.backlogr.common.BaseController;
 import com.backlogr.tickets.core.TicketCore;
 import com.backlogr.workspaces.core.WorkspaceCore;
 import com.backlogr.tickets.domain.dto.TicketImportRequest;
