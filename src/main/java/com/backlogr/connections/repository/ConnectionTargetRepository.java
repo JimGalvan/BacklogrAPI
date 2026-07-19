@@ -25,4 +25,20 @@ public class ConnectionTargetRepository implements PanacheRepository<ConnectionT
         return count("connection.user.id = ?1 and connection.provider = ?2 and status = ?3",
                 userId, provider, ConnectionTargetStatus.ACTIVE);
     }
+
+
+    public Optional<ConnectionTarget> findActiveByConnectionId(UUID connectionId) {
+        return find("connection.id = ?1 and status = ?2", connectionId, ConnectionTargetStatus.ACTIVE)
+                .firstResultOptional();
+    }
+
+    public Optional<ConnectionTarget> findByConnectionAndExternalId(UUID connectionId, String externalTargetId) {
+        return find("connection.id = ?1 and externalTargetId = ?2", connectionId, externalTargetId)
+                .firstResultOptional();
+    }
+
+    public Optional<ConnectionTarget> findByProviderAndExternalId(Provider provider, String externalTargetId) {
+        return find("connection.provider = ?1 and externalTargetId = ?2", provider, externalTargetId)
+                .firstResultOptional();
+    }
 }

@@ -28,6 +28,7 @@ class ProviderConnectionMigrationTest {
             try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
                 assertTrue(tableExists(connection, "connections"));
                 assertTrue(tableExists(connection, "connection_targets"));
+                assertTrue(tableExists(connection, "authorization_states"));
                 assertFalse(tableExists(connection, "user_integrations"));
                 assertTrue(columnExists(connection, "connections", "auth_method"));
                 assertTrue(columnExists(connection, "connections", "lifecycle_status"));

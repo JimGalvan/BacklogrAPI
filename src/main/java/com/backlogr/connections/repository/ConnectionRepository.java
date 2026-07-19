@@ -28,4 +28,9 @@ public class ConnectionRepository implements PanacheRepository<Connection> {
     public Optional<Connection> findOwnedById(UUID id, UUID userId) {
         return find("id = ?1 and user.id = ?2", id, userId).firstResultOptional();
     }
+
+
+    public java.util.Optional<Connection> findByProviderAndExternalIdentity(Provider provider, String externalIdentity) {
+        return find("provider = ?1 and externalIdentity = ?2", provider, externalIdentity).firstResultOptional();
+    }
 }
