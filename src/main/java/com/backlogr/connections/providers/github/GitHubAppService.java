@@ -93,7 +93,8 @@ public class GitHubAppService {
         synchronized (this) {
             if (privateKey == null) {
                 try {
-                    privateKey = KeyUtils.readPrivateKey(configuration.privateKey().replace("\\n", "\n"));
+                    String privateKeyConfiguration = configuration.privateKey();
+                    privateKey = KeyUtils.decodePrivateKey(privateKeyConfiguration.replace("\\n", "\n"));
                 } catch (Exception e) {
                     throw new IllegalStateException("GitHub App private key is invalid.", e);
                 }

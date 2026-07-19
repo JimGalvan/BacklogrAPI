@@ -38,7 +38,7 @@ public class Connection extends BaseEntity {
     @Column(name = "external_account_id")
     public String externalIdentity;
 
-    @Column(name = "access_token", columnDefinition = "TEXT", nullable = false)
+    @Column(name = "access_token", columnDefinition = "TEXT")
     public String accessCredential;
 
     @Column(name = "refresh_token", columnDefinition = "TEXT")

@@ -100,36 +100,43 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter, Cr
         User user = userRepository.findById(userId);
         Connection connection = connectionRepository.findByUserIdAndProvider(userId, Provider.GITHUB)
                 .orElse(null);
-        if (connection == null) {
+        boolean isNew = connection == null;
+        if (isNew) {
             connection = new Connection();
             connection.user = user;
             connection.provider = Provider.GITHUB;
             connection.authMethod = AuthMethod.APP_INSTALLATION;
-            connectionRepository.persist(connection);
+
         }
         connection.status = ConnectionStatus.ACTIVE;
         connection.externalIdentity = installation.account().login();
-        connection.accessCredential = "installation:" + installation.id();
+        connection.accessCredential = null;
         connection.refreshCredential = null;
         connection.credentialExpiry = null;
         connection.providerMetadata = "{\"repositorySelection\":\"" + installation.repositorySelection() + "\"}";
+        if (isNew) {
+            connectionRepository.persist(connection);
+        }
         for (ConnectionTarget old : targetRepository.findOwnedByConnectionId(connection.id, userId)) {
             old.status = ConnectionTargetStatus.INACTIVE;
         }
         ConnectionTarget target = targetRepository
                 .findByConnectionAndExternalId(connection.id, Long.toString(installation.id()))
                 .orElse(null);
-        if (target == null) {
+        boolean isNewTarget = target == null;
+        if (isNewTarget) {
             target = new ConnectionTarget();
             target.connection = connection;
             target.externalTargetId = Long.toString(installation.id());
-            targetRepository.persist(target);
         }
         target.displayName = installation.account().login();
         target.targetType = "Organization".equalsIgnoreCase(installation.targetType())
                 ? ConnectionTargetType.ORGANIZATION : ConnectionTargetType.PERSONAL_ACCOUNT;
         target.status = ConnectionTargetStatus.ACTIVE;
         target.providerMetadata = connection.providerMetadata;
+        if (isNewTarget) {
+            targetRepository.persist(target);
+        }
         connectionRepository.flush();
         targetRepository.flush();
         return new AuthorizationCallbackResponse(toResponse(connection), toResponse(target), returnPath);

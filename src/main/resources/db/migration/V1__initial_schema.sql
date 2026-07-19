@@ -14,7 +14,7 @@ CREATE TABLE user_integrations (
     last_modified_at    TIMESTAMP WITH TIME ZONE    NOT NULL,
     user_id             UUID                        NOT NULL,
     provider            VARCHAR(255)                NOT NULL,
-    access_token        TEXT                        NOT NULL,
+    access_token        TEXT,
     refresh_token       TEXT,
     workspace_id        VARCHAR(255),
     external_account_id VARCHAR(255),

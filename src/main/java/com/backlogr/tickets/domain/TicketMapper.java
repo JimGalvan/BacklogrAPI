@@ -12,6 +12,12 @@ public interface TicketMapper {
 
     @Mapping(target = "createdAt",  source = "externalCreatedAt")
     @Mapping(target = "importedAt", source = "createdAt")
+    @Mapping(target = "description", ignore = true)
+    @Mapping(target = "status", ignore = true)
+    @Mapping(target = "priority", ignore = true)
+    @Mapping(target = "assignee", ignore = true)
+    @Mapping(target = "storyPoints", ignore = true)
+    @Mapping(target = "tags", ignore = true)
     TicketAggregateResponse toResponse(Ticket ticket);
 
     List<TicketAggregateResponse> toResponseList(List<Ticket> tickets);

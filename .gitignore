@@ -48,3 +48,5 @@ src/main/resources/privateKey.pem
 /docs/*
 !/docs/ARCHITECTURE.md
 !/docs/MVP_TICKET_11_BOUNDED_CONTEXT_PACKAGES.md
+/backlogr-dev.pre-nullable-credentials.db
+/github-private-key.pem

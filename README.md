@@ -6,6 +6,25 @@ If you want to learn more about Quarkus, please visit its website: <https://quar
 
 ## Running the application in dev mode
 
+### Local GitHub App private key
+
+Download a private key from the GitHub App settings and keep it outside source control. By default,
+the setup helper reads **github-private-key.pem** from the repository root and writes the correctly
+escaped, single-line **GITHUB_APP_PRIVATE_KEY** entry to **.env**:
+
+~~~powershell
+.\setup\configure-github-private-key.bat
+~~~
+
+To use a key stored elsewhere, pass its path:
+
+~~~powershell
+.\setup\configure-github-private-key.bat "C:\Users\you\Downloads\backlogr-dev.pem"
+~~~
+
+Restart the backend after running the helper. Railway variables support real multiline values, so
+the PEM can still be pasted there without converting it.
+
 You can run your application in dev mode that enables live coding using:
 
 ```shell script

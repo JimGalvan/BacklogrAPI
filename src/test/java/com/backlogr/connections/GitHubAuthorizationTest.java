@@ -3,19 +3,26 @@ package com.backlogr.connections;
 import com.backlogr.connections.domain.ConnectionTargetType;
 import com.backlogr.connections.domain.Provider;
 import com.backlogr.connections.domain.ProviderPolicy;
+import com.backlogr.connections.providers.github.GitHubApiClient;
+import com.backlogr.connections.providers.github.GitHubAppService;
+import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.response.Response;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.Set;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -23,12 +30,17 @@ import static org.junit.jupiter.api.Assertions.fail;
 @QuarkusTest
 class GitHubAuthorizationTest {
 
+    @BeforeAll
+    static void stubGitHubAuthorization() {
+        QuarkusMock.installMockForType(new StubGitHubAppService(), GitHubAppService.class);
+    }
+
     @Test
     void authorizationCreatesGitHubInstallUrlAndStateIsSingleUse() {
         String token = ConnectionTestSupport.registerAndGetToken("github");
 
         Response begin = given().auth().oauth2(token).contentType("application/json")
-                .body("{\"provider\":\"GITHUB\",\"returnPath\":\"//evil.example\"}")
+                .body(Map.of("provider", "GITHUB", "returnPath", "//evil.example"))
                 .post("/api/v1/connections/authorization");
         begin.then().statusCode(200)
                 .body("provider", equalTo("GITHUB"))
@@ -52,11 +64,67 @@ class GitHubAuthorizationTest {
     }
 
     @Test
+    void successfulInstallationPersistsConnectionAndAdvancesOnboarding() {
+        Response registration = ConnectionTestSupport.register("github-success");
+        String token = registration.path("token");
+
+        Response begin = given().auth().oauth2(token).contentType("application/json")
+                .body(Map.of("provider", "GITHUB", "returnPath", "/onboarding"))
+                .post("/api/v1/connections/authorization");
+        String state = queryValue(begin.path("url"), "state");
+
+        given().redirects().follow(false)
+                .queryParam("state", state)
+                .queryParam("code", "test-code")
+                .queryParam("installation_id", "4242")
+                .queryParam("setup_action", "install")
+                .get("/api/v1/connections/authorization/callback")
+                .then().statusCode(303)
+                .header("Location", allOf(
+                        containsString("/integrations/callback"),
+                        containsString("provider=github"),
+                        containsString("status=connected")));
+
+        given().auth().oauth2(token)
+                .get("/api/v1/connections")
+                .then().statusCode(200)
+                .body("$", hasSize(1))
+                .body("[0].provider", equalTo("GITHUB"))
+                .body("[0].authMethod", equalTo("APP_INSTALLATION"))
+                .body("[0].status", equalTo("ACTIVE"))
+                .body("[0].externalIdentity", equalTo("backlogr-demo"));
+
+        given().auth().oauth2(token)
+                .get("/api/v1/onboarding")
+                .then().statusCode(200)
+                .body("suggestedStep", equalTo("SOURCE"))
+                .body("connection.displayName", equalTo("backlogr-demo"))
+                .body("connection.status", equalTo("ACTIVE"))
+                .body("source", nullValue());
+
+        String workspaceId = registration.path("defaultWorkspace.id");
+        given().auth().oauth2(token).contentType("application/json")
+                .body(Map.of("url", "https://github.com/backlogr/demo-repository"))
+                .post("/api/v1/workspaces/" + workspaceId + "/sources")
+                .then().statusCode(201)
+                .body("provider", equalTo("GITHUB"))
+                .body("sourceType", equalTo("REPOSITORY"))
+                .body("status", equalTo("CONNECTED"));
+
+        given().auth().oauth2(token)
+                .get("/api/v1/onboarding")
+                .then().statusCode(200)
+                .body("suggestedStep", equalTo("TICKET"))
+                .body("source.displayName", equalTo("demo-repository"))
+                .body("source.status", equalTo("CONNECTED"));
+    }
+
+    @Test
     void webhookRejectsInvalidSignature() {
         given().contentType("application/json")
                 .header("X-GitHub-Event", "installation")
                 .header("X-Hub-Signature-256", "sha256=invalid")
-                .body("{\"action\":\"deleted\",\"installation\":{\"id\":123}}")
+                .body(Map.of("action", "deleted", "installation", Map.of("id", 123)))
                 .post("/api/v1/webhooks/github")
                 .then().statusCode(401);
     }
@@ -79,5 +147,31 @@ class GitHubAuthorizationTest {
         }
         fail("Missing query parameter " + name);
         return null;
+    }
+
+    private static final class StubGitHubAppService extends GitHubAppService {
+        @Override
+        public GitHubApiClient.Installation authorize(String code, long installationId) {
+            return new GitHubApiClient.Installation(
+                    installationId,
+                    new GitHubApiClient.Account(7L, "backlogr-demo", "User"),
+                    "User",
+                    Map.of("contents", "read", "issues", "read"),
+                    "selected",
+                    null
+            );
+        }
+
+        @Override
+        public GitHubApiClient.Repository getRepository(
+                long installationId, String owner, String repository) {
+            return new GitHubApiClient.Repository(
+                    99L,
+                    repository,
+                    "main",
+                    "https://github.com/" + owner + "/" + repository + ".git",
+                    "https://github.com/" + owner + "/" + repository
+            );
+        }
     }
 }
