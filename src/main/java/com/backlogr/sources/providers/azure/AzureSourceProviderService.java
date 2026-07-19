@@ -1,12 +1,11 @@
 package com.backlogr.sources.providers.azure;
 
-import com.backlogr.sources.providers.azure.AzureRepositoryResponse;
 import com.backlogr.connections.domain.Connection;
 import com.backlogr.connections.domain.Provider;
-import com.backlogr.sources.domain.SourceRepositoryMetadata;
-import com.backlogr.sources.domain.SourceRepositoryPath;
-import com.backlogr.sources.providers.azure.AzureDevOpsClient;
-import com.backlogr.sources.providers.SourceRepositoryProviderService;
+import com.backlogr.connections.domain.ProviderResourceType;
+import com.backlogr.sources.domain.SourceMetadata;
+import com.backlogr.sources.domain.SourceLocator;
+import com.backlogr.sources.providers.SourceProviderService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
@@ -19,7 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @ApplicationScoped
-public class AzureSourceRepositoryProviderService implements SourceRepositoryProviderService {
+public class AzureSourceProviderService implements SourceProviderService {
 
     private static final String HOST = "dev.azure.com";
     private static final String API_VERSION = "7.1";
@@ -39,14 +38,19 @@ public class AzureSourceRepositoryProviderService implements SourceRepositoryPro
     }
 
     @Override
-    public boolean matchesProviderHost(URI repositoryUrl) {
-        String host = repositoryUrl.getHost();
+    public ProviderResourceType getSourceType() {
+        return ProviderResourceType.REPOSITORY;
+    }
+
+    @Override
+    public boolean matchesProviderHost(URI sourceUrl) {
+        String host = sourceUrl.getHost();
         return host != null && host.equalsIgnoreCase(HOST);
     }
 
     @Override
-    public SourceRepositoryPath getSourceRepositoryPath(URI repositoryUrl) {
-        Matcher matcher = REPOSITORY_URL.matcher(repositoryUrl.toString());
+    public SourceLocator getSourceLocator(URI sourceUrl) {
+        Matcher matcher = REPOSITORY_URL.matcher(sourceUrl.toString());
         if (!matcher.find()) {
             throw new IllegalArgumentException(
                 "Not a valid Azure DevOps repository URL. Expected "
@@ -56,21 +60,21 @@ public class AzureSourceRepositoryProviderService implements SourceRepositoryPro
         String project = decode(matcher.group(2));         // .../{project}/_git/...
         String repositorySlug = decode(matcher.group(3));  // .../_git/{repository}
 
-        return new SourceRepositoryPath(organization, project, repositorySlug);
+        return new SourceLocator(organization, project, repositorySlug);
     }
 
     @Override
-    public SourceRepositoryMetadata fetchMetadata(SourceRepositoryPath repositoryPath, Connection connection) {
+    public SourceMetadata fetchMetadata(SourceLocator sourceLocator, Connection connection) {
         // Dormant (provider is COMING_SOON): still credential-based until Azure gets an OAuth
         // connection flow; the stored credential is used as-is for Basic auth.
         AzureRepositoryResponse response = azureDevOpsClient.getRepository(
-            repositoryPath.organization(),
-            repositoryPath.projectReference(),
-            repositoryPath.slug(),
+            sourceLocator.organization(),
+            sourceLocator.projectReference(),
+            sourceLocator.slug(),
             API_VERSION,
             basicAuth(connection.accessCredential)
         );
-        return new SourceRepositoryMetadata(
+        return new SourceMetadata(
             response.id(),
             response.name(),
             stripBranchPrefix(response.defaultBranch()),

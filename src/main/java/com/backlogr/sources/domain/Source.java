@@ -2,6 +2,7 @@ package com.backlogr.sources.domain;
 
 import com.backlogr.common.BaseEntity;
 import com.backlogr.connections.domain.Provider;
+import com.backlogr.connections.domain.ProviderResourceType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -12,19 +13,21 @@ import jakarta.persistence.UniqueConstraint;
 import java.util.UUID;
 
 /**
- * A code repository connected to a workspace as a source for indexing and profiling, so its
- * Repository Profile / context can ground the workspace's Work Item AI. Named SourceRepository
- * (rather than Repository) to avoid colliding with the Panache {@code *Repository} DAO convention.
+ * An external source connected to a workspace for indexing and profiling — a code repository,
+ * a Figma project, etc. — so its context can ground the workspace's Work Item AI.
+ * {@link #sourceType} says what kind of source this is; type-specific fields
+ * (organization, projectReference, defaultBranch, remoteUrl) are nullable and only
+ * populated where they apply.
  */
 @Entity
 @Table(
-    name = "repositories",
+    name = "sources",
     uniqueConstraints = @UniqueConstraint(
-        name = "uq_repository_workspace_provider_external",
-        columnNames = {"workspace_id", "provider", "external_repository_id"}
+        name = "uq_source_workspace_provider_external",
+        columnNames = {"workspace_id", "provider", "external_source_id"}
     )
 )
-public class SourceRepository extends BaseEntity {
+public class Source extends BaseEntity {
 
     @Column(name = "workspace_id", nullable = false, updatable = false)
     public UUID workspaceId;
@@ -36,13 +39,17 @@ public class SourceRepository extends BaseEntity {
     @Column(nullable = false)
     public Provider provider;
 
-    @Column(name = "external_repository_id", nullable = false)
-    public String externalRepositoryId;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source_type", nullable = false)
+    public ProviderResourceType sourceType;
+
+    @Column(name = "external_source_id", nullable = false)
+    public String externalSourceId;
 
     @Column(nullable = false)
     public String name;
 
-    @Column(nullable = false)
+    @Column
     public String organization;
 
     @Column(name = "project_reference")
@@ -51,7 +58,7 @@ public class SourceRepository extends BaseEntity {
     @Column(name = "default_branch")
     public String defaultBranch;
 
-    @Column(name = "remote_url", nullable = false)
+    @Column(name = "remote_url")
     public String remoteUrl;
 
     @Column(name = "web_url")
@@ -59,5 +66,5 @@ public class SourceRepository extends BaseEntity {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    public RepositoryStatus status;
+    public SourceStatus status;
 }

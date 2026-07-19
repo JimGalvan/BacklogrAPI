@@ -3,10 +3,10 @@ package com.backlogr.sources.domain.dto;
 import jakarta.validation.constraints.NotBlank;
 
 /**
- * The provider is inferred from the URL host, then matched to the user's stored token —
+ * The provider is inferred from the URL host, then matched to the user's connection —
  * no explicit provider field is required.
  */
-public record AddSourceRepositoryRequest(
+public record AddSourceRequest(
     @NotBlank
-    String repositoryUrl
+    String url
 ) {}

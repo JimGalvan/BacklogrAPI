@@ -3,12 +3,13 @@ package com.backlogr.sources.providers.github;
 import com.backlogr.connections.domain.Connection;
 import com.backlogr.connections.domain.ConnectionTarget;
 import com.backlogr.connections.domain.Provider;
+import com.backlogr.connections.domain.ProviderResourceType;
 import com.backlogr.connections.providers.github.GitHubApiClient;
 import com.backlogr.connections.providers.github.GitHubAppService;
 import com.backlogr.connections.repository.ConnectionTargetRepository;
-import com.backlogr.sources.domain.SourceRepositoryMetadata;
-import com.backlogr.sources.domain.SourceRepositoryPath;
-import com.backlogr.sources.providers.SourceRepositoryProviderService;
+import com.backlogr.sources.domain.SourceMetadata;
+import com.backlogr.sources.domain.SourceLocator;
+import com.backlogr.sources.providers.SourceProviderService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
@@ -20,7 +21,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @ApplicationScoped
-public class GitHubSourceRepositoryProviderService implements SourceRepositoryProviderService {
+public class GitHubSourceProviderService implements SourceProviderService {
 
     private static final String HOST = "github.com";
 
@@ -37,25 +38,30 @@ public class GitHubSourceRepositoryProviderService implements SourceRepositoryPr
     }
 
     @Override
-    public boolean matchesProviderHost(URI repositoryUrl) {
-        String host = repositoryUrl.getHost();
+    public ProviderResourceType getSourceType() {
+        return ProviderResourceType.REPOSITORY;
+    }
+
+    @Override
+    public boolean matchesProviderHost(URI sourceUrl) {
+        String host = sourceUrl.getHost();
         return host != null && (host.equalsIgnoreCase(HOST) || host.equalsIgnoreCase("www." + HOST));
     }
 
     @Override
-    public SourceRepositoryPath getSourceRepositoryPath(URI repositoryUrl) {
-        Matcher matcher = REPOSITORY_URL.matcher(repositoryUrl.toString());
+    public SourceLocator getSourceLocator(URI sourceUrl) {
+        Matcher matcher = REPOSITORY_URL.matcher(sourceUrl.toString());
         if (!matcher.find()) {
             throw new IllegalArgumentException(
                 "Not a valid GitHub repository URL. Expected https://github.com/{owner}/{repository}");
         }
         String organization = decode(matcher.group(1));
         String repositorySlug = decode(matcher.group(2));
-        return new SourceRepositoryPath(organization, null, repositorySlug);
+        return new SourceLocator(organization, null, repositorySlug);
     }
 
     @Override
-    public SourceRepositoryMetadata fetchMetadata(SourceRepositoryPath repositoryPath, Connection connection) {
+    public SourceMetadata fetchMetadata(SourceLocator sourceLocator, Connection connection) {
         ConnectionTarget target = targetRepository.findActiveByConnectionId(connection.id).orElse(null);
         if (target == null) {
             throw new WebApplicationException("The GitHub connection has no active installation.", 401);
@@ -63,9 +69,9 @@ public class GitHubSourceRepositoryProviderService implements SourceRepositoryPr
         try {
             GitHubApiClient.Repository repository = gitHub.getRepository(
                     Long.parseLong(target.externalTargetId),
-                    repositoryPath.organization(),
-                    repositoryPath.slug());
-            return new SourceRepositoryMetadata(
+                    sourceLocator.organization(),
+                    sourceLocator.slug());
+            return new SourceMetadata(
                     Long.toString(repository.id()),
                     repository.name(),
                     repository.defaultBranch(),
