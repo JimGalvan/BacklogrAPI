@@ -1,6 +1,6 @@
 package com.backlogr.connections.providers.github;
 
-import com.backlogr.connections.providers.github.dto.GitHubOAuthTokenResponse;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
@@ -13,8 +13,15 @@ public interface GitHubOAuthClient {
     @Path("/access_token")
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
     @Produces(MediaType.APPLICATION_JSON)
-    GitHubOAuthTokenResponse exchange(
+    TokenResponse exchange(
             @RestForm String client_id,
             @RestForm String client_secret,
             @RestForm String code);
+
+    record TokenResponse(
+            @JsonProperty("access_token") String accessToken,
+            String tokenType,
+            String scope,
+            String error,
+            @JsonProperty("error_description") String errorDescription) {}
 }

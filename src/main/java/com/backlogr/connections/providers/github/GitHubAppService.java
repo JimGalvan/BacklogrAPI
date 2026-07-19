@@ -1,68 +1,114 @@
 package com.backlogr.connections.providers.github;
 
 import com.backlogr.connections.config.GitHubAppConfiguration;
-import com.backlogr.connections.providers.github.dto.*;
+import io.smallrye.jwt.build.Jwt;
+import io.smallrye.jwt.util.KeyUtils;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
+import java.security.PrivateKey;
+import java.time.Instant;
 import java.util.Map;
 
 @ApplicationScoped
 public class GitHubAppService {
     @Inject @RestClient GitHubOAuthClient oauthClient;
     @Inject @RestClient GitHubApiClient apiClient;
-    @Inject GitHubAppJwtService jwtService;
     @Inject GitHubAppConfiguration configuration;
+    private volatile PrivateKey privateKey;
 
-    public GitHubInstallation authorize(String code, long installationId) {
-        if (code == null || code.isBlank()) throw new GitHubProviderException(400, "GitHub authorization code is missing.");
+    public GitHubApiClient.Installation authorize(String code, long installationId) {
+        if (code == null || code.isBlank()) throw new ProviderException(400, "GitHub authorization code is missing.");
         try {
-            GitHubOAuthTokenResponse token = oauthClient.exchange(
+            GitHubOAuthClient.TokenResponse token = oauthClient.exchange(
                     configuration.clientId(), configuration.clientSecret(), code);
             if (token == null || token.accessToken() == null || token.accessToken().isBlank()) {
-                throw new GitHubProviderException(401, "GitHub user authorization failed.");
+                throw new ProviderException(401, "GitHub user authorization failed.");
             }
-            GitHubInstallationsResponse response = apiClient.listUserInstallations(
+            GitHubApiClient.InstallationsResponse response = apiClient.listUserInstallations(
                     bearer(token.accessToken()), configuration.apiVersion(), 100);
-            GitHubInstallation installation = response.installations().stream()
+            GitHubApiClient.Installation installation = response.installations().stream()
                     .filter(item -> item.id() == installationId)
                     .findFirst()
-                    .orElseThrow(() -> new GitHubProviderException(403,
+                    .orElseThrow(() -> new ProviderException(403,
                             "The GitHub installation is not accessible to the authorizing user."));
             validateInstallation(installation);
             return installation;
-        } catch (GitHubProviderException e) {
+        } catch (ProviderException e) {
             throw e;
         } catch (WebApplicationException e) {
             throw map(e);
         }
     }
 
-    public GitHubInstallation test(long installationId) {
+    public GitHubApiClient.Installation test(long installationId) {
         try {
-            GitHubInstallation installation = apiClient.getInstallation(
-                    bearer(jwtService.create()), configuration.apiVersion(), installationId);
+            GitHubApiClient.Installation installation = apiClient.getInstallation(
+                    bearer(appJwt()), configuration.apiVersion(), installationId);
             validateInstallation(installation);
-            GitHubInstallationTokenResponse token = apiClient.createInstallationToken(
-                    bearer(jwtService.create()), configuration.apiVersion(), installationId);
-            apiClient.listInstallationRepositories(
-                    bearer(token.token()), configuration.apiVersion(), 1);
+            GitHubApiClient.InstallationTokenResponse token = apiClient.createInstallationToken(
+                    bearer(appJwt()), configuration.apiVersion(), installationId);
+            apiClient.listInstallationRepositories(bearer(token.token()), configuration.apiVersion(), 1);
             return installation;
-        } catch (GitHubProviderException e) {
+        } catch (ProviderException e) {
             throw e;
         } catch (WebApplicationException e) {
             throw map(e);
         }
     }
 
-    private static void validateInstallation(GitHubInstallation installation) {
+    /** Exchange the App identity for a short-lived installation access token. */
+    public String installationToken(long installationId) {
+        try {
+            return apiClient.createInstallationToken(
+                    bearer(appJwt()), configuration.apiVersion(), installationId).token();
+        } catch (WebApplicationException e) {
+            throw map(e);
+        }
+    }
+
+    public GitHubApiClient.Repository getRepository(long installationId, String owner, String repository) {
+        try {
+            return apiClient.getRepository(
+                    bearer(installationToken(installationId)), configuration.apiVersion(), owner, repository);
+        } catch (ProviderException e) {
+            throw e;
+        } catch (WebApplicationException e) {
+            throw map(e);
+        }
+    }
+
+    private String appJwt() {
+        Instant now = Instant.now();
+        return Jwt.issuer(configuration.appId())
+                .issuedAt(now.minusSeconds(60))
+                .expiresAt(now.plusSeconds(540))
+                .sign(privateKey());
+    }
+
+    private PrivateKey privateKey() {
+        PrivateKey current = privateKey;
+        if (current != null) return current;
+        synchronized (this) {
+            if (privateKey == null) {
+                try {
+                    privateKey = KeyUtils.readPrivateKey(configuration.privateKey().replace("\\n", "\n"));
+                } catch (Exception e) {
+                    throw new IllegalStateException("GitHub App private key is invalid.", e);
+                }
+            }
+            return privateKey;
+        }
+    }
+
+    private static void validateInstallation(GitHubApiClient.Installation installation) {
         if (installation.suspendedAt() != null) {
-            throw new GitHubProviderException(409, "The GitHub App installation is suspended.");
+            throw new ProviderException(409, "The GitHub App installation is suspended.");
         }
         Map<String, String> permissions = installation.permissions();
         if (!readable(permissions, "contents") || !readable(permissions, "issues")) {
-            throw new GitHubProviderException(403,
+            throw new ProviderException(403,
                     "The GitHub App requires read access to repository contents and issues.");
         }
     }
@@ -73,15 +119,24 @@ public class GitHubAppService {
         return "read".equals(value) || "write".equals(value);
     }
 
-    private static GitHubProviderException map(WebApplicationException e) {
+    private static ProviderException map(WebApplicationException e) {
         int status = e.getResponse() == null ? 502 : e.getResponse().getStatus();
         return switch (status) {
-            case 401 -> new GitHubProviderException(401, "GitHub authorization has expired or was revoked.");
-            case 403 -> new GitHubProviderException(403, "GitHub denied access or required permissions are missing.");
-            case 404 -> new GitHubProviderException(404, "The GitHub App installation no longer exists.");
-            default -> new GitHubProviderException(502, "GitHub is temporarily unavailable.");
+            case 401 -> new ProviderException(401, "GitHub authorization has expired or was revoked.");
+            case 403 -> new ProviderException(403, "GitHub denied access or required permissions are missing.");
+            case 404 -> new ProviderException(404, "The GitHub App installation no longer exists.");
+            default -> new ProviderException(502, "GitHub is temporarily unavailable.");
         };
     }
 
     private static String bearer(String token) { return "Bearer " + token; }
+
+    public static class ProviderException extends RuntimeException {
+        private final int status;
+        public ProviderException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+        public int status() { return status; }
+    }
 }

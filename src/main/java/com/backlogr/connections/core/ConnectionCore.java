@@ -10,6 +10,7 @@ import com.backlogr.connections.domain.AuthMethod;
 import com.backlogr.connections.domain.ConnectionTargetStatus;
 import com.backlogr.connections.domain.ConnectionTargetType;
 import com.backlogr.connections.domain.Provider;
+import com.backlogr.connections.domain.ProviderPolicy;
 import com.backlogr.connections.domain.ConnectionStatus;
 import com.backlogr.connections.repository.ConnectionTargetRepository;
 import com.backlogr.connections.repository.ConnectionRepository;
@@ -79,9 +80,13 @@ public class ConnectionCore {
                                                                  ConnectionTargetType targetType, String displayName) {
         Connection connection = connectionRepository.findOwnedById(connectionId, userId).orElse(null);
         if (connection == null) return Result.notFound("Connection not found.");
-        if (connection.provider == Provider.GITHUB
-                && targetRepository.countActiveByUserAndProvider(userId, Provider.GITHUB) > 0) {
-            return Result.conflict("Only one active GitHub target is allowed.");
+        ProviderPolicy policy = connection.provider.getPolicy();
+        if (!policy.supportsTargetType(targetType)) {
+            return Result.badRequest("Target type " + targetType + " is not supported by " + connection.provider + ".");
+        }
+        if (targetRepository.countActiveByUserAndProvider(userId, connection.provider) >= policy.maxActiveTargets()) {
+            return Result.conflict("Provider " + connection.provider + " allows at most "
+                    + policy.maxActiveTargets() + " active target(s).");
         }
         ConnectionTarget target = new ConnectionTarget();
         target.connection = connection;

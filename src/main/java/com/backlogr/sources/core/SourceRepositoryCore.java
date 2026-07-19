@@ -66,11 +66,11 @@ public class SourceRepositoryCore extends BaseCore {
         Provider provider = sourceRepositoryProvider.getProvider();
         Result<Void> availability = providerCore.requireAvailable(provider);
         if (!availability.isSuccess()) return availability.asError();
-        Connection integration = connectionRepository
+        Connection connection = connectionRepository
                 .findByUserIdAndProvider(userId, provider)
                 .orElse(null);
 
-        if (integration == null) {
+        if (connection == null) {
             return Result.badRequest("Connect " + provider + " first.");
         }
 
@@ -83,11 +83,11 @@ public class SourceRepositoryCore extends BaseCore {
 
         SourceRepositoryMetadata repositoryMetadata;
         try {
-            repositoryMetadata = sourceRepositoryProvider.fetchMetadata(repositoryPath, integration.accessCredential);
+            repositoryMetadata = sourceRepositoryProvider.fetchMetadata(repositoryPath, connection);
         } catch (WebApplicationException exception) {
             int status = exception.getResponse().getStatus();
             if (status == 401 || status == 403) {
-                return Result.badRequest(provider + " rejected the personal access token. Check the token and its scopes.");
+                return Result.badRequest(provider + " rejected the connection's credentials. Reconnect " + provider + " and try again.");
             }
             if (status == 404) {
                 return Result.notFound("Repository not found on " + provider + ".");

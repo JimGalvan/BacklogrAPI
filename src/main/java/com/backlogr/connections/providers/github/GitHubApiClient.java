@@ -1,31 +1,34 @@
 package com.backlogr.connections.providers.github;
 
-import com.backlogr.connections.providers.github.dto.*;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 
 @RegisterRestClient(configKey = "github-api")
 @Produces(MediaType.APPLICATION_JSON)
 public interface GitHubApiClient {
     @GET
     @Path("/user/installations")
-    GitHubInstallationsResponse listUserInstallations(
+    InstallationsResponse listUserInstallations(
             @HeaderParam("Authorization") String authorization,
             @HeaderParam("X-GitHub-Api-Version") String apiVersion,
             @QueryParam("per_page") int perPage);
 
     @GET
     @Path("/app/installations/{installationId}")
-    GitHubInstallation getInstallation(
+    Installation getInstallation(
             @HeaderParam("Authorization") String authorization,
             @HeaderParam("X-GitHub-Api-Version") String apiVersion,
             @PathParam("installationId") long installationId);
 
     @POST
     @Path("/app/installations/{installationId}/access_tokens")
-    GitHubInstallationTokenResponse createInstallationToken(
+    InstallationTokenResponse createInstallationToken(
             @HeaderParam("Authorization") String authorization,
             @HeaderParam("X-GitHub-Api-Version") String apiVersion,
             @PathParam("installationId") long installationId);
@@ -36,4 +39,38 @@ public interface GitHubApiClient {
             @HeaderParam("Authorization") String authorization,
             @HeaderParam("X-GitHub-Api-Version") String apiVersion,
             @QueryParam("per_page") int perPage);
+
+    @GET
+    @Path("/repos/{owner}/{repository}")
+    Repository getRepository(
+            @HeaderParam("Authorization") String authorization,
+            @HeaderParam("X-GitHub-Api-Version") String apiVersion,
+            @PathParam("owner") String owner,
+            @PathParam("repository") String repository);
+
+    record Account(long id, String login, String type) {}
+
+    record Repository(
+            long id,
+            String name,
+            @JsonProperty("default_branch") String defaultBranch,
+            @JsonProperty("clone_url") String cloneUrl,
+            @JsonProperty("html_url") String htmlUrl) {}
+
+    record Installation(
+            long id,
+            Account account,
+            @JsonProperty("target_type") String targetType,
+            Map<String, String> permissions,
+            @JsonProperty("repository_selection") String repositorySelection,
+            @JsonProperty("suspended_at") Instant suspendedAt) {}
+
+    record InstallationsResponse(
+            @JsonProperty("total_count") int totalCount,
+            List<Installation> installations) {}
+
+    record InstallationTokenResponse(
+            String token,
+            @JsonProperty("expires_at") Instant expiresAt,
+            Map<String, String> permissions) {}
 }

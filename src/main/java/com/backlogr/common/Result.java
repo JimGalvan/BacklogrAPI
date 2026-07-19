@@ -52,6 +52,14 @@ public final class Result<T> {
         return new Result<>(null, 500, message);
     }
 
+    /** Error factory for a status code determined at runtime, e.g. mapped from a provider response. */
+    public static <T> Result<T> error(int status, String message) {
+        if (status < 400) {
+            throw new IllegalArgumentException("Error status must be 400 or above, got " + status);
+        }
+        return new Result<>(null, status, message);
+    }
+
     public <U> Result<U> asError() {
         return new Result<>(null, status, message);
     }

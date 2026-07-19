@@ -43,9 +43,10 @@ public class OnboardingCore {
         }
 
         boolean completed = user.onboardingCompletedAt != null;
+        OnboardingStep step = completed ? OnboardingStep.DONE : OnboardingStep.CONNECT;
         return Result.ok(new OnboardingResponse(
                 completed,
-                completed ? OnboardingStep.DONE : OnboardingStep.CONNECT,
+                step,
                 workspaceMapper.toResponse(workspace),
                 null,
                 null,

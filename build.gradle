@@ -51,3 +51,7 @@ compileJava {
 compileTestJava {
     options.encoding = 'UTF-8'
 }
+
+tasks.withType(Test).configureEach {
+    environment 'AUTHORIZATION_STATE_SECRET', 'test-only-authorization-state-secret-32-bytes'
+}

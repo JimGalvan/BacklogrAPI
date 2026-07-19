@@ -14,7 +14,9 @@
       "Bash(Sort-Object)",
       "Bash(git log *)",
       "Bash(del *)",
-      "Bash(JAVA_HOME=\"/c/Program Files/Microsoft/jdk-21.0.1.12-hotspot\" ./gradlew compileJava -q)"
+      "Bash(JAVA_HOME=\"/c/Program Files/Microsoft/jdk-21.0.1.12-hotspot\" ./gradlew compileJava -q)",
+      "PowerShell(.\\\\mvnw.cmd test \"-Dtest=ConnectionCoreTest,GitHubAuthorizationTest,ProviderConnectionMigrationTest\" 2>&1)",
+      "PowerShell(java -version 2>&1; echo \"JAVA_HOME=$env:JAVA_HOME\"; ls \"C:\\\\Program Files\\\\Java\" 2>$null | Select-Object Name; ls \"$env:USERPROFILE\\\\.jdks\" 2>$null | Select-Object Name)"
     ]
   }
 }

@@ -1,6 +1,7 @@
 package com.backlogr.sources.providers.azure;
 
 import com.backlogr.sources.providers.azure.AzureRepositoryResponse;
+import com.backlogr.connections.domain.Connection;
 import com.backlogr.connections.domain.Provider;
 import com.backlogr.sources.domain.SourceRepositoryMetadata;
 import com.backlogr.sources.domain.SourceRepositoryPath;
@@ -59,13 +60,15 @@ public class AzureSourceRepositoryProviderService implements SourceRepositoryPro
     }
 
     @Override
-    public SourceRepositoryMetadata fetchMetadata(SourceRepositoryPath repositoryPath, String personalAccessToken) {
+    public SourceRepositoryMetadata fetchMetadata(SourceRepositoryPath repositoryPath, Connection connection) {
+        // Dormant (provider is COMING_SOON): still credential-based until Azure gets an OAuth
+        // connection flow; the stored credential is used as-is for Basic auth.
         AzureRepositoryResponse response = azureDevOpsClient.getRepository(
             repositoryPath.organization(),
             repositoryPath.projectReference(),
             repositoryPath.slug(),
             API_VERSION,
-            basicAuth(personalAccessToken)
+            basicAuth(connection.accessCredential)
         );
         return new SourceRepositoryMetadata(
             response.id(),
@@ -76,10 +79,10 @@ public class AzureSourceRepositoryProviderService implements SourceRepositoryPro
         );
     }
 
-    private static String basicAuth(String personalAccessToken) {
-        // Azure DevOps PAT auth: Basic base64(":" + pat) — empty username.
+    private static String basicAuth(String credential) {
+        // Azure DevOps Basic auth: base64(":" + credential) — empty username.
         String encoded = Base64.getEncoder()
-                .encodeToString((":" + personalAccessToken).getBytes(StandardCharsets.UTF_8));
+                .encodeToString((":" + credential).getBytes(StandardCharsets.UTF_8));
         return "Basic " + encoded;
     }
 

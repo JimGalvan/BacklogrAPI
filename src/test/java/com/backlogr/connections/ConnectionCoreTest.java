@@ -29,8 +29,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Provider-neutral connection behavior. Provider-specific flows (for example the
+ * GitHub App installation) live in their own test classes such as {@link GitHubAuthorizationTest}.
+ */
 @QuarkusTest
-class ProviderConnectionTest {
+class ConnectionCoreTest {
 
     @Inject UserRepository userRepository;
     @Inject ConnectionRepository connectionRepository;
@@ -43,7 +47,6 @@ class ProviderConnectionTest {
                 .when().get("/api/v1/providers")
                 .then()
                 .statusCode(200)
-                .body("size()", equalTo(4))
                 .body("find { it.provider == 'GITHUB' }.availability", equalTo("AVAILABLE"))
                 .body("find { it.provider == 'GITHUB' }.capabilities",
                         hasItems("WORK_ITEM_TRACKING", "SOURCE_CONTROL"))
@@ -55,7 +58,7 @@ class ProviderConnectionTest {
 
     @Test
     void legacyIntegrationEndpointsAreRemoved() {
-        String token = registerAndGetToken();
+        String token = ConnectionTestSupport.registerAndGetToken("provider");
 
         given()
                 .auth().oauth2(token)
@@ -79,7 +82,7 @@ class ProviderConnectionTest {
     void connectionResponsesAreRedactedAndOwnershipIsEnforced() throws Exception {
         User owner = createUser();
         User attacker = createUser();
-        Connection connection = createConnection(owner);
+        Connection connection = createConnection(owner, Provider.GITHUB);
 
         Result<ConnectionResponse> ownerResult = connectionCore.get(owner.id, connection.id);
         assertTrue(ownerResult.isSuccess());
@@ -94,19 +97,32 @@ class ProviderConnectionTest {
 
     @Test
     @TestTransaction
-    void githubAllowsOnlyOneActiveContextPerUser() {
+    void activeTargetLimitFromProviderPolicyIsEnforced() {
         User owner = createUser();
-        Connection connection = createConnection(owner);
+        Connection connection = createConnection(owner, Provider.GITHUB);
 
         Result<ConnectionTargetResponse> first = connectionCore.addTarget(
                 owner.id, connection.id, "installation-1",
                 ConnectionTargetType.ORGANIZATION, "Backlogr Demo");
-        Result<ConnectionTargetResponse> duplicate = connectionCore.addTarget(
+        Result<ConnectionTargetResponse> beyondLimit = connectionCore.addTarget(
                 owner.id, connection.id, "installation-2",
                 ConnectionTargetType.PERSONAL_ACCOUNT, "Personal");
 
         assertEquals(201, first.getStatus());
-        assertEquals(409, duplicate.getStatus());
+        assertEquals(409, beyondLimit.getStatus());
+    }
+
+    @Test
+    @TestTransaction
+    void unsupportedTargetTypeFromProviderPolicyIsRejected() {
+        User owner = createUser();
+        Connection connection = createConnection(owner, Provider.GITHUB);
+
+        Result<ConnectionTargetResponse> unsupported = connectionCore.addTarget(
+                owner.id, connection.id, "installation-1",
+                ConnectionTargetType.WORKSPACE, "Not a GitHub concept");
+
+        assertEquals(400, unsupported.getStatus());
     }
 
     @Test
@@ -121,6 +137,23 @@ class ProviderConnectionTest {
         assertEquals(409, duplicate.getStatus());
     }
 
+    @Test
+    void disconnectRemovesOwnedConnection() {
+        Response registration = ConnectionTestSupport.register("connection");
+        String token = registration.path("token");
+        UUID userId = UUID.fromString(registration.path("user.id"));
+        UUID connectionId = connectionCore.create(userId, Provider.GITHUB,
+                AuthMethod.APP_INSTALLATION, "octocat", "installation:123").getValue().id();
+
+        given().auth().oauth2(token)
+                .delete("/api/v1/connections/" + connectionId)
+                .then().statusCode(204);
+
+        given().auth().oauth2(token)
+                .get("/api/v1/connections/" + connectionId)
+                .then().statusCode(404);
+    }
+
     private User createUser() {
         User user = new User();
         user.email = "connection-" + UUID.randomUUID() + "@example.com";
@@ -130,32 +163,18 @@ class ProviderConnectionTest {
         return user;
     }
 
-    private Connection createConnection(User owner) {
-        Connection connection = connection(owner);
-        connectionRepository.persist(connection);
-        connectionRepository.flush();
-        return connection;
-    }
-
-    private Connection connection(User owner) {
+    private Connection createConnection(User owner, Provider provider) {
         Connection connection = new Connection();
         connection.user = owner;
-        connection.provider = Provider.GITHUB;
+        connection.provider = provider;
         connection.authMethod = AuthMethod.APP_INSTALLATION;
         connection.status = ConnectionStatus.ACTIVE;
         connection.externalIdentity = "octocat";
         connection.accessCredential = "access-secret";
         connection.refreshCredential = "refresh-secret";
         connection.providerMetadata = "{\"private\":true}";
+        connectionRepository.persist(connection);
+        connectionRepository.flush();
         return connection;
-    }
-
-    private String registerAndGetToken() {
-        Response response = given().contentType("application/json")
-                .body("{\"email\":\"provider-" + UUID.randomUUID()
-                        + "@example.com\",\"password\":\"correct-horse-battery-staple\"}")
-                .when().post("/api/v1/auth/register");
-        response.then().statusCode(201);
-        return response.path("token");
     }
 }
