@@ -2,8 +2,10 @@ package com.backlogr.workspaces.controller;
 
 import com.backlogr.common.BaseController;
 import com.backlogr.tickets.core.TicketCore;
+import com.backlogr.tickets.core.TicketContextCore;
 import com.backlogr.workspaces.core.WorkspaceCore;
 import com.backlogr.tickets.domain.dto.TicketImportRequest;
+import com.backlogr.tickets.domain.dto.UpdateTicketContextSourcesRequest;
 import com.backlogr.workspaces.domain.dto.CreateWorkspaceRequest;
 import com.backlogr.workspaces.domain.dto.InviteMemberRequest;
 import com.backlogr.workspaces.domain.dto.WorkspaceMemberResponse;
@@ -19,6 +21,7 @@ import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -50,6 +53,9 @@ public class WorkspaceController extends BaseController {
 
     @Inject
     TicketCore ticketCore;
+
+    @Inject
+    TicketContextCore ticketContextCore;
 
 
     @POST
@@ -181,6 +187,27 @@ public class WorkspaceController extends BaseController {
     public Response getTicketComments(@PathParam("workspaceId") UUID workspaceId, @PathParam("ticketKey") String ticketKey) {
         UUID userId = authenticatedUserId();
         return toResponse(ticketCore.getTicketComments(userId, workspaceId, ticketKey));
+    }
+
+    @GET
+    @Path("/{workspaceId}/tickets/{ticketKey}/context/sources")
+    @Operation(summary = "List sources selected as ticket context")
+    public Response getTicketContextSources(
+            @PathParam("workspaceId") UUID workspaceId,
+            @PathParam("ticketKey") String ticketKey) {
+        return toResponse(ticketContextCore.getSources(
+                authenticatedUserId(), workspaceId, ticketKey));
+    }
+
+    @PUT
+    @Path("/{workspaceId}/tickets/{ticketKey}/context/sources")
+    @Operation(summary = "Replace the sources selected as ticket context")
+    public Response replaceTicketContextSources(
+            @PathParam("workspaceId") UUID workspaceId,
+            @PathParam("ticketKey") String ticketKey,
+            @Valid UpdateTicketContextSourcesRequest request) {
+        return toResponse(ticketContextCore.replaceSources(
+                authenticatedUserId(), workspaceId, ticketKey, request));
     }
 
     @DELETE

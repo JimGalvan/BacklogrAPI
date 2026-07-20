@@ -2,6 +2,7 @@ package com.backlogr.sources.domain.dto;
 
 import com.backlogr.connections.domain.Provider;
 import com.backlogr.connections.domain.ProviderResourceType;
+import com.backlogr.intelligence.code.CodeIntelligenceContracts;
 import com.backlogr.sources.domain.SourceStatus;
 
 import java.time.Instant;
@@ -21,5 +22,6 @@ public record SourceResponse(
     SourceStatus status,
     UUID indexJobId,
     String indexedRevision,
+    CodeIntelligenceContracts.IndexFailure failure,
     Instant addedAt
 ) {}

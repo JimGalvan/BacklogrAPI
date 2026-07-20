@@ -11,6 +11,7 @@ import com.backlogr.connections.domain.Connection;
 import com.backlogr.connections.domain.Provider;
 import com.backlogr.connections.domain.ProviderResourceType;
 import com.backlogr.intelligence.code.CodeIntelligenceContracts;
+import com.backlogr.intelligence.code.CodeIntelligenceFailureConstants;
 import com.backlogr.intelligence.code.CodeIntelligenceGateway;
 import com.backlogr.sources.domain.SourceAccessCredential;
 import com.backlogr.sources.domain.SourceStatus;
@@ -212,6 +213,12 @@ public class SourceCore extends BaseCore {
             applyIndexResponse(source, codeIntelligenceGateway.index(toIndexRequest(source, credential)));
         } catch (Exception exception) {
             source.status = SourceStatus.FAILED;
+            setFailure(
+                    source,
+                    CodeIntelligenceFailureConstants.Code.INDEXING_FAILED,
+                    CodeIntelligenceFailureConstants.Stage.QUEUING_INDEX,
+                    safeFailureReason(exception, credential),
+                    true);
             LOG.warnf(
                     "Could not queue code indexing for workspace=%s source=%s provider=%s job=%s: %s",
                     source.workspaceId,
@@ -252,9 +259,35 @@ public class SourceCore extends BaseCore {
             case READY -> {
                 source.status = SourceStatus.PROFILED;
                 source.indexedRevision = response.revision();
+                clearFailure(source);
             }
-            case FAILED -> source.status = SourceStatus.FAILED;
-            default -> source.status = SourceStatus.PROFILING;
+            case FAILED -> {
+                source.status = SourceStatus.FAILED;
+                CodeIntelligenceContracts.IndexFailure failure = response.failure();
+                if (failure == null) {
+                    setFailure(
+                            source,
+                            CodeIntelligenceFailureConstants.Code.INDEXING_FAILED,
+                            CodeIntelligenceFailureConstants.Stage.MARKING_READY,
+                            "Code intelligence reported a failed job without failure details.",
+                            true);
+                } else {
+                    setFailure(source, failure.code(), failure.stage(), failure.message(), failure.canRetry());
+                }
+                LOG.warnf(
+                        "Code indexing failed for workspace=%s source=%s job=%s code=%s stage=%s canRetry=%s: %s",
+                        source.workspaceId,
+                        source.id,
+                        source.indexJobId,
+                        source.indexFailureCode,
+                        source.indexFailureStage,
+                        source.indexFailureCanRetry,
+                        source.indexFailureMessage);
+            }
+            default -> {
+                source.status = SourceStatus.PROFILING;
+                clearFailure(source);
+            }
         }
     }
 
@@ -263,6 +296,30 @@ public class SourceCore extends BaseCore {
         source.status = SourceStatus.PROFILING;
         source.indexJobId = UUID.randomUUID();
         source.indexedRevision = null;
+        clearFailure(source);
+    }
+
+    private static void setFailure(
+            Source source,
+            CodeIntelligenceFailureConstants.Code code,
+            CodeIntelligenceFailureConstants.Stage stage,
+            String message,
+            boolean canRetry) {
+        source.indexFailureCode = code;
+        source.indexFailureStage = stage;
+        String safeMessage = message == null || message.isBlank()
+                ? "Code indexing failed."
+                : message;
+        source.indexFailureMessage = safeMessage.substring(
+                0, Math.min(safeMessage.length(), CodeIntelligenceFailureConstants.MESSAGE_MAX_LENGTH));
+        source.indexFailureCanRetry = canRetry;
+    }
+
+    private static void clearFailure(Source source) {
+        source.indexFailureCode = null;
+        source.indexFailureStage = null;
+        source.indexFailureMessage = null;
+        source.indexFailureCanRetry = null;
     }
 
     private static CodeIntelligenceContracts.IndexRequest toIndexRequest(

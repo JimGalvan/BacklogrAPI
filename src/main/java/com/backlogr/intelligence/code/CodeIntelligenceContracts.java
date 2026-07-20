@@ -4,6 +4,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Wire contracts shared with the code-intelligence service. The same shapes exist in
+ * Code-themed (domain/dto/intelligence/contracts.py) and, for IndexFailure, in the
+ * frontend (Backlogr src/app/models/source.model.ts) — change them together.
+ */
 public final class CodeIntelligenceContracts {
     private CodeIntelligenceContracts() {}
 
@@ -32,13 +37,20 @@ public final class CodeIntelligenceContracts {
             String revision,
             Credential credential) {}
 
+    public record IndexFailure(
+            CodeIntelligenceFailureConstants.Code code,
+            CodeIntelligenceFailureConstants.Stage stage,
+            String message,
+            boolean canRetry) {}
+
     public record IndexResponse(
             UUID jobId,
             UUID requestId,
             UUID workspaceId,
             UUID sourceId,
             IndexStatus status,
-            String revision) {}
+            String revision,
+            IndexFailure failure) {}
 
     public record RetrievalRequest(
             UUID requestId,

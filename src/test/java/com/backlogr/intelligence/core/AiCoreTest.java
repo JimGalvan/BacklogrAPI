@@ -2,12 +2,16 @@ package com.backlogr.intelligence.core;
 
 import com.backlogr.common.Result;
 import com.backlogr.connections.domain.Provider;
+import com.backlogr.intelligence.code.CodeIntelligenceContracts;
+import com.backlogr.intelligence.code.CodeIntelligenceGateway;
 import com.backlogr.intelligence.domain.AiModelProvider;
 import com.backlogr.intelligence.domain.Prompt;
+import com.backlogr.intelligence.observability.AiTelemetry;
 import com.backlogr.intelligence.providers.AiService;
 import com.backlogr.intelligence.providers.AiServiceFactory;
 import com.backlogr.tickets.common.TicketContentFormatter;
 import com.backlogr.tickets.core.TicketCore;
+import com.backlogr.tickets.core.TicketContextCore;
 import com.backlogr.tickets.domain.TicketPriority;
 import com.backlogr.tickets.domain.TicketStatus;
 import com.backlogr.tickets.domain.dto.TicketAggregateResponse;
@@ -93,12 +97,101 @@ class AiCoreTest {
         assertEquals(503, exception.getResponse().getStatus());
     }
 
+    @Test
+    void groundsEveryOperationWithOnlyTheTicketSelectedSources() throws Exception {
+        UUID sourceId = UUID.randomUUID();
+        StubAiService aiService = new StubAiService();
+        CodeIntelligenceContracts.RetrievalResponse retrieval = new CodeIntelligenceContracts.RetrievalResponse(
+                UUID.randomUUID(),
+                WORKSPACE_ID,
+                List.of(new CodeIntelligenceContracts.SourceProfile(
+                        WORKSPACE_ID,
+                        sourceId,
+                        "abc123",
+                        "Web API",
+                        "Manage ticket context",
+                        List.of("Select repository context"),
+                        "Java and Angular",
+                        List.of("PostgreSQL"),
+                        "Workspace sources",
+                        "Bounded contexts")),
+                List.of(new CodeIntelligenceContracts.SourceReference(
+                        sourceId,
+                        "GITHUB",
+                        "backlogr-api",
+                        "abc123",
+                        "src/SourceContext.java",
+                        10,
+                        18,
+                        "class SourceContext {}",
+                        0.9)),
+                List.of());
+        AiCore core = core(
+                Result.ok(githubIssue()),
+                Optional.of(aiService),
+                List.of(sourceId),
+                retrieval);
+
+        core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+        core.generateTestCases(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+        core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+
+        assertEquals(3, coreGateway(core).requests.size());
+        for (Prompt prompt : aiService.streamedPrompts) {
+            String context = userMessage(prompt);
+            assertTrue(context.contains("Selected source context"));
+            assertTrue(context.contains("Manage ticket context"));
+            assertTrue(context.contains("src/SourceContext.java"));
+            assertFalse(context.contains("Provider: GITHUB"));
+            assertFalse(context.contains(sourceId.toString()));
+        }
+    }
+
+    @Test
+    void fallsBackToTicketOnlyWhenSourceRetrievalFails() throws Exception {
+        StubAiService aiService = new StubAiService();
+        AiCore core = core(
+                Result.ok(githubIssue()),
+                Optional.of(aiService),
+                List.of(UUID.randomUUID()),
+                null);
+        core.codeIntelligenceGateway = new CodeIntelligenceGateway() {
+            @Override
+            public CodeIntelligenceContracts.RetrievalResponse retrieve(
+                    CodeIntelligenceContracts.RetrievalRequest request) {
+                throw new IllegalStateException("intelligence service unavailable");
+            }
+        };
+
+        assertEquals(List.of("model-output"),
+                core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY)
+                        .collect().asList().await().indefinitely());
+        assertTrue(userMessage(aiService.streamedPrompts.getFirst()).contains("Provider-neutral AI"));
+        assertFalse(userMessage(aiService.streamedPrompts.getFirst()).contains("Selected source context"));
+    }
+
     private AiCore core(Result<TicketWithComments> ticketResult, Optional<AiService> aiService) {
+        return core(ticketResult, aiService, List.of(), null);
+    }
+
+    private AiCore core(
+            Result<TicketWithComments> ticketResult,
+            Optional<AiService> aiService,
+            List<UUID> selectedSourceIds,
+            CodeIntelligenceContracts.RetrievalResponse retrieval) {
         AiCore core = new AiCore();
         core.ticketCore = new StubTicketCore(ticketResult);
         core.ticketContentFormatter = new TicketContentFormatter();
+        core.ticketContextCore = new StubTicketContextCore(selectedSourceIds);
+        core.codeIntelligenceGateway = new StubCodeIntelligenceGateway(retrieval);
         core.aiServiceFactory = new StubAiServiceFactory(aiService);
+        core.aiTelemetry = new AiTelemetry();
+        core.aiModelProvider = AiModelProvider.GEMINI;
         return core;
+    }
+
+    private StubCodeIntelligenceGateway coreGateway(AiCore core) {
+        return (StubCodeIntelligenceGateway) core.codeIntelligenceGateway;
     }
 
     private TicketWithComments githubIssue() throws Exception {
@@ -172,6 +265,35 @@ class AiCoreTest {
         @Override
         public Optional<AiService> resolve(AiModelProvider provider) {
             return service;
+        }
+    }
+
+    private static final class StubTicketContextCore extends TicketContextCore {
+        private final List<UUID> sourceIds;
+
+        private StubTicketContextCore(List<UUID> sourceIds) {
+            this.sourceIds = sourceIds;
+        }
+
+        @Override
+        public List<UUID> selectedReadySourceIds(UUID workspaceId, String ticketKey) {
+            return sourceIds;
+        }
+    }
+
+    private static final class StubCodeIntelligenceGateway extends CodeIntelligenceGateway {
+        private final CodeIntelligenceContracts.RetrievalResponse response;
+        private final List<CodeIntelligenceContracts.RetrievalRequest> requests = new ArrayList<>();
+
+        private StubCodeIntelligenceGateway(CodeIntelligenceContracts.RetrievalResponse response) {
+            this.response = response;
+        }
+
+        @Override
+        public CodeIntelligenceContracts.RetrievalResponse retrieve(
+                CodeIntelligenceContracts.RetrievalRequest request) {
+            requests.add(request);
+            return response;
         }
     }
 

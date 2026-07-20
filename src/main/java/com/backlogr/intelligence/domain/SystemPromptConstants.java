@@ -116,7 +116,7 @@ public final class SystemPromptConstants {
             You are a senior QA engineer.
             
                 Generate high-level test cases for the feature described in the ticket below.
-                Use only the ticket title, description, priority, tags, and comments as your source of information.
+                Use only the ticket title, description, priority, tags, comments, and explicitly selected source context.
             
                 Generate test cases only. Do not generate detailed test steps.
                 Do not include automation code, low-value test cases, or duplicate scenarios.

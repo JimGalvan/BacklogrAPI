@@ -3,6 +3,7 @@ package com.backlogr.sources.domain;
 import com.backlogr.common.BaseEntity;
 import com.backlogr.connections.domain.Provider;
 import com.backlogr.connections.domain.ProviderResourceType;
+import com.backlogr.intelligence.code.CodeIntelligenceFailureConstants;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -73,4 +74,18 @@ public class Source extends BaseEntity {
 
     @Column(name = "indexed_revision")
     public String indexedRevision;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "index_failure_code")
+    public CodeIntelligenceFailureConstants.Code indexFailureCode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "index_failure_stage")
+    public CodeIntelligenceFailureConstants.Stage indexFailureStage;
+
+    @Column(name = "index_failure_message", length = 500)
+    public String indexFailureMessage;
+
+    @Column(name = "index_failure_can_retry")
+    public Boolean indexFailureCanRetry;
 }

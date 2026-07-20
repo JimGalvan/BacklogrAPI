@@ -152,6 +152,12 @@ class GitHubAuthorizationTest {
                 .get("/api/v1/connections/authorization/callback")
                 .then().statusCode(303);
 
+        String sourceId = given().auth().oauth2(token).contentType("application/json")
+                .body(Map.of("url", "https://github.com/backlogr/demo-repository"))
+                .post("/api/v1/workspaces/" + workspaceId + "/sources")
+                .then().statusCode(201)
+                .extract().path("id");
+
         Map<String, String> request = Map.of(
                 "url", "https://github.com/Backlogr/Demo-Repository/issues/42");
         given().auth().oauth2(token).contentType("application/json")
@@ -182,6 +188,23 @@ class GitHubAuthorizationTest {
                 .get("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey + "/comments")
                 .then().statusCode(200)
                 .body("$", hasSize(0));
+
+        given().auth().oauth2(token).urlEncodingEnabled(false)
+                .get("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey + "/context/sources")
+                .then().statusCode(200)
+                .body("$", hasSize(0));
+
+        given().auth().oauth2(token).contentType("application/json").urlEncodingEnabled(false)
+                .body(Map.of("sourceIds", List.of(sourceId)))
+                .put("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey + "/context/sources")
+                .then().statusCode(200)
+                .body("$", hasSize(1))
+                .body("[0].id", equalTo(sourceId));
+
+        given().auth().oauth2(token).contentType("application/json").urlEncodingEnabled(false)
+                .body(Map.of("sourceIds", List.of(UUID.randomUUID().toString())))
+                .put("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey + "/context/sources")
+                .then().statusCode(400);
     }
     @Test
     void webhookRejectsInvalidSignature() {
@@ -278,14 +301,14 @@ class GitHubAuthorizationTest {
             lastRequest = request;
             return new CodeIntelligenceContracts.IndexResponse(
                     request.requestId(), request.requestId(), request.workspaceId(),
-                    request.sourceId(), CodeIntelligenceContracts.IndexStatus.INDEXING, request.revision());
+                    request.sourceId(), CodeIntelligenceContracts.IndexStatus.INDEXING, request.revision(), null);
         }
 
         @Override
         public CodeIntelligenceContracts.IndexResponse getIndexStatus(UUID jobId) {
             return new CodeIntelligenceContracts.IndexResponse(
                     jobId, jobId, lastRequest.workspaceId(), lastRequest.sourceId(),
-                    CodeIntelligenceContracts.IndexStatus.READY, "resolved-commit-sha");
+                    CodeIntelligenceContracts.IndexStatus.READY, "resolved-commit-sha", null);
         }
     }
 }

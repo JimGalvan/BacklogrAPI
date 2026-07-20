@@ -1,6 +1,6 @@
 # Milestone 2: Provider-Neutral Code-Grounded AI
 
-> Status: planned
+> Status: in progress
 >
 > Target: post-MVP
 >
@@ -12,7 +12,7 @@ Backlogr can profile and index eligible workspace sources, retrieve source conte
 
 Grounding has two complementary layers: a stable, revision-scoped source profile and ticket-specific relevant-code excerpts. The source profile describes the repository's purpose, capabilities, stack, integrations, data/storage approach, and architecture. Relevant-code retrieval then selects concrete files and excerpts for the current ticket. TL;DR, refinement analysis, and test-case generation consume both layers with operation-specific prompt budgets.
 
-Tickets remain workspace-level objects and are not constrained to one repository. By default, retrieval searches the eligible indexed repository sources in the ticket's workspace. A later product enhancement may allow users to narrow the source set for a particular analysis without changing ticket ownership.
+Tickets remain workspace-level objects and are not constrained to one repository. Workspace sources are reusable, while each ticket explicitly selects zero or more workspace sources as its AI context. An empty selection means ticket-only analysis. The same selection grounds TL;DR, refinement analysis, and test-case generation without changing ticket ownership.
 
 ## 2. Architectural principles
 
@@ -259,9 +259,9 @@ Return a job immediately, expose job/source status, retry transient provider fai
 
 When an eligible repository source is added or refreshed, resolve a short-lived provider credential and create an indexing job. Persist normalized indexing status against the source or a dedicated source-intelligence record.
 
-### M2.7 — Add workspace-scoped relevant-code retrieval
+### M2.7 — Add ticket-selected, workspace-scoped relevant-code retrieval
 
-Build retrieval queries from normalized ticket intent, search all eligible indexed repository sources in the workspace by default, enforce limits, and return each source's revision-scoped profile together with relevant source/path references.
+Persist the ticket-to-source context selection, build retrieval queries from normalized ticket intent, search only the selected ready sources after validating workspace ownership, enforce limits, and return each source's revision-scoped profile together with relevant source/path references. Empty selection falls back to ticket-only analysis.
 
 ### M2.8 — Ground ticket AI with source context
 
@@ -314,7 +314,7 @@ Test GitHub indexing, re-indexing, retrieval, deletion, expired credentials, mul
 Recommended defaults are recorded so planning can proceed, but these product/deployment decisions should be confirmed:
 
 1. **Index trigger:** automatically enqueue indexing after a repository source is added. Recommended: yes.
-2. **Multiple-source retrieval:** search all indexed repository sources in the workspace unless the user narrows the set. Recommended: yes.
+2. **Multiple-source retrieval:** search only the ready workspace sources explicitly selected for the ticket; selecting none means ticket-only analysis. Confirmed for the MVP.
 3. **Initial internal authentication:** use a rotated service credential over a private network for the first deployment, with a stronger workload-identity mechanism later. Recommended: acceptable for MVP infrastructure.
 4. **Refresh trigger:** provide manual refresh first and add webhook/commit-driven refresh later. Recommended: yes.
 

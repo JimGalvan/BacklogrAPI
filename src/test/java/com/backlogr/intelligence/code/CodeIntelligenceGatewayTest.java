@@ -1,5 +1,6 @@
 package com.backlogr.intelligence.code;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -42,6 +43,38 @@ class CodeIntelligenceGatewayTest {
         assertEquals(requestId, client.statusJobId);
     }
 
+    @Test
+    void parsesTheStructuredPythonFailureContract() throws Exception {
+        UUID jobId = UUID.randomUUID();
+        UUID workspaceId = UUID.randomUUID();
+        UUID sourceId = UUID.randomUUID();
+        String json = """
+                {
+                  "jobId": "%s",
+                  "requestId": "%s",
+                  "workspaceId": "%s",
+                  "sourceId": "%s",
+                  "status": "FAILED",
+                  "revision": null,
+                  "failure": {
+                    "code": "CACHE_UNAVAILABLE",
+                    "stage": "LOADING_CHUNKS",
+                    "message": "Redis is unavailable. Check the Redis connection and retry.",
+                    "canRetry": true
+                  }
+                }
+                """.formatted(jobId, jobId, workspaceId, sourceId);
+
+        var response = new ObjectMapper().readValue(
+                json, CodeIntelligenceContracts.IndexResponse.class);
+
+        assertEquals(CodeIntelligenceContracts.IndexStatus.FAILED, response.status());
+        assertEquals(CodeIntelligenceFailureConstants.Code.CACHE_UNAVAILABLE, response.failure().code());
+        assertEquals(CodeIntelligenceFailureConstants.Stage.LOADING_CHUNKS, response.failure().stage());
+        assertEquals("Redis is unavailable. Check the Redis connection and retry.", response.failure().message());
+        assertEquals(true, response.failure().canRetry());
+    }
+
     private static final class RecordingClient implements CodeIntelligenceClient {
         String authorization;
         CodeIntelligenceContracts.IndexRequest indexRequest;
@@ -54,7 +87,7 @@ class CodeIntelligenceGatewayTest {
             this.indexRequest = request;
             return new CodeIntelligenceContracts.IndexResponse(
                     request.requestId(), request.requestId(), request.workspaceId(),
-                    request.sourceId(), CodeIntelligenceContracts.IndexStatus.INDEXING, request.revision());
+                    request.sourceId(), CodeIntelligenceContracts.IndexStatus.INDEXING, request.revision(), null);
         }
 
         @Override
@@ -64,7 +97,7 @@ class CodeIntelligenceGatewayTest {
             this.statusJobId = jobId;
             return new CodeIntelligenceContracts.IndexResponse(
                     jobId, jobId, UUID.randomUUID(), UUID.randomUUID(),
-                    CodeIntelligenceContracts.IndexStatus.READY, "abc123");
+                    CodeIntelligenceContracts.IndexStatus.READY, "abc123", null);
         }
 
         @Override
