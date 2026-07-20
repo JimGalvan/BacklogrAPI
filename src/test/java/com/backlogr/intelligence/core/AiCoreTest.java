@@ -18,8 +18,6 @@ import com.backlogr.tickets.domain.TicketStatus;
 import com.backlogr.tickets.domain.dto.TicketAggregateResponse;
 import com.backlogr.tickets.domain.dto.TicketCommentResponse;
 import com.backlogr.tickets.domain.dto.TicketWithComments;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.ws.rs.WebApplicationException;
@@ -59,6 +57,8 @@ class AiCoreTest {
 
         String tldrContext = userMessage(aiService.streamedPrompts.get(0));
         assertTrue(tldrContext.contains("Provider-neutral AI"));
+        assertTrue(tldrContext.contains("Generate **insights**"));
+        assertTrue(tldrContext.contains("Keep the MVP `ticket-only`."));
         assertTrue(tldrContext.contains("id=9001"));
         assertTrue(tldrContext.contains("email=reviewer@example.com"));
         assertFalse(tldrContext.contains("Provider: GITHUB"));
@@ -205,7 +205,7 @@ class AiCoreTest {
                 "Provider-neutral AI",
                 Provider.GITHUB,
                 "https://github.com/backlogr/demo/issues/42",
-                RichTextContent.adf(document("Generate insights from the issue and comments.")),
+                RichTextContent.markdown("Generate **insights** from the issue and comments."),
                 TicketStatus.TODO,
                 TicketPriority.HIGH,
                 null,
@@ -217,22 +217,10 @@ class AiCoreTest {
                 "9001",
                 "reviewer@example.com",
                 "reviewer",
-                RichTextContent.adf(document("Keep the MVP ticket-only.")),
+                RichTextContent.markdown("Keep the MVP `ticket-only`."),
                 Instant.parse("2026-07-19T12:10:00Z"),
                 Instant.parse("2026-07-19T12:10:00Z"));
         return new TicketWithComments(ticket, List.of(comment));
-    }
-
-    private JsonNode document(String text) throws Exception {
-        return new ObjectMapper().readTree("""
-                {
-                  "type": "doc",
-                  "version": 1,
-                  "content": [
-                    {"type": "paragraph", "content": [{"type": "text", "text": "%s"}]}
-                  ]
-                }
-                """.formatted(text));
     }
 
     private String userMessage(Prompt prompt) {

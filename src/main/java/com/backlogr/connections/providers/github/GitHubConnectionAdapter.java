@@ -24,10 +24,6 @@ import com.backlogr.tickets.domain.TicketComment;
 import com.backlogr.tickets.domain.TicketData;
 import com.backlogr.tickets.domain.RichTextContent;
 import com.backlogr.tickets.domain.TicketStatus;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
@@ -54,7 +50,6 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter,
     @Inject UserRepository userRepository;
     @Inject ConnectionRepository connectionRepository;
     @Inject ConnectionTargetRepository targetRepository;
-    @Inject ObjectMapper objectMapper;
 
     @Override
     public Provider provider() {
@@ -132,7 +127,7 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter,
             return Result.ok(new TicketData(
                     externalId,
                     issue.title(),
-                    RichTextContent.adf(toDocument(issue.body())),
+                    RichTextContent.markdown(issue.body()),
                     "closed".equalsIgnoreCase(issue.state()) ? TicketStatus.DONE : TicketStatus.TODO,
                     null,
                     assignee,
@@ -158,7 +153,7 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter,
                             Long.toString(comment.id()),
                             null,
                             comment.user() == null ? "Unknown GitHub user" : comment.user().login(),
-                            RichTextContent.adf(toDocument(comment.body())),
+                            RichTextContent.markdown(comment.body()),
                             comment.createdAt(),
                             comment.updatedAt()))
                     .toList();
@@ -181,25 +176,6 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter,
         } catch (NumberFormatException ignored) {
             return null;
         }
-    }
-
-    private JsonNode toDocument(String markdown) {
-        ObjectNode document = objectMapper.createObjectNode();
-        document.put("type", "doc");
-        document.put("version", 1);
-        ArrayNode content = document.putArray("content");
-        if (markdown == null || markdown.isBlank()) return document;
-        for (String line : markdown.split("\\R", -1)) {
-            ObjectNode paragraph = content.addObject();
-            paragraph.put("type", "paragraph");
-            ArrayNode paragraphContent = paragraph.putArray("content");
-            if (!line.isEmpty()) {
-                ObjectNode text = paragraphContent.addObject();
-                text.put("type", "text");
-                text.put("text", line);
-            }
-        }
-        return document;
     }
 
     private AuthorizationCallbackResponse upsert(

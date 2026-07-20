@@ -46,6 +46,23 @@ class TicketContentFormatterTest {
     }
 
     @Test
+    void preservesNativeMarkdownAndCommentMetadataForAiPrompts() {
+        String markdown = "### Description\n\nUse `marked` and keep [the link](https://example.com).";
+        TicketCommentResponse comment = new TicketCommentResponse(
+                "9002",
+                "author@example.com",
+                "author",
+                RichTextContent.markdown(markdown),
+                Instant.parse("2026-07-19T13:00:00Z"),
+                Instant.parse("2026-07-19T13:00:00Z"));
+
+        assertEquals(markdown, formatter.extractText(RichTextContent.markdown(markdown)));
+        assertTrue(formatter.formatComments(List.of(comment)).contains("id=9002"));
+        assertTrue(formatter.formatComments(List.of(comment)).contains("email=author@example.com"));
+        assertTrue(formatter.formatComments(List.of(comment)).endsWith(markdown));
+    }
+
+    @Test
     void activeSystemPromptsAreProviderAndApplicationNeutral() {
         String prompts = String.join("\n",
                 SystemPromptConstants.TLDR,

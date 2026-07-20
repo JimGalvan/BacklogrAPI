@@ -172,8 +172,8 @@ class GitHubAuthorizationTest {
                 .body("status", equalTo("TODO"))
                 .body("assignee", equalTo("octocat"))
                 .body("tags", hasSize(2))
-                .body("description.format", equalTo("ADF"))
-                .body("description.content.content[0].content[0].text", equalTo("Imported from a GitHub Issue."));
+                .body("description.format", equalTo("MARKDOWN"))
+                .body("description.content", equalTo("### Description\n\nImported from a **GitHub Issue**."));
 
         given().auth().oauth2(token).contentType("application/json")
                 .body(request)
@@ -189,7 +189,11 @@ class GitHubAuthorizationTest {
         given().auth().oauth2(token).urlEncodingEnabled(false)
                 .get("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey + "/comments")
                 .then().statusCode(200)
-                .body("$", hasSize(0));
+                .body("$", hasSize(1))
+                .body("[0].id", equalTo("9001"))
+                .body("[0].authorName", equalTo("reviewer"))
+                .body("[0].body.format", equalTo("MARKDOWN"))
+                .body("[0].body.content", equalTo("> Keep the **Markdown** intact."));
 
         given().auth().oauth2(token).urlEncodingEnabled(false)
                 .get("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey + "/context/sources")
@@ -258,7 +262,7 @@ class GitHubAuthorizationTest {
                     420L,
                     issueNumber,
                     "Provider-neutral onboarding",
-                    "Imported from a GitHub Issue.",
+                    "### Description\n\nImported from a **GitHub Issue**.",
                     "open",
                     Instant.parse("2026-07-19T12:00:00Z"),
                     Instant.parse("2026-07-19T12:30:00Z"),
@@ -272,7 +276,12 @@ class GitHubAuthorizationTest {
         @Override
         public List<GitHubApiClient.IssueComment> getIssueComments(
                 long installationId, String owner, String repository, long issueNumber) {
-            return List.of();
+            return List.of(new GitHubApiClient.IssueComment(
+                    9001L,
+                    "> Keep the **Markdown** intact.",
+                    new GitHubApiClient.Account(3L, "reviewer", "User"),
+                    Instant.parse("2026-07-19T12:10:00Z"),
+                    Instant.parse("2026-07-19T12:15:00Z")));
         }
         @Override
         public GitHubApiClient.Repository getRepository(
