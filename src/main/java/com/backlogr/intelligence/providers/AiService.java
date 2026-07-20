@@ -11,6 +11,8 @@ public interface AiService {
 
     AiModelProvider getProvider();
 
+    String getModelName();
+
     /** Waits for the full response before returning. */
     Uni<String> ask(Prompt prompt);
 

@@ -52,6 +52,11 @@ public class GeminiAiService implements AiService {
     }
 
     @Override
+    public String getModelName() {
+        return defaultModel;
+    }
+
+    @Override
     @Retry(maxRetries = 2, delay = 1000)
     @Timeout(value = 90, unit = ChronoUnit.SECONDS)
     @CircuitBreaker(requestVolumeThreshold = 5, failureRatio = 0.6)
