@@ -24,12 +24,14 @@ import org.eclipse.microprofile.faulttolerance.Timeout;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @ApplicationScoped
 public class GeminiAiService implements AiService {
 
+    // Optional so the application still starts when a different provider is active.
     @ConfigProperty(name = "gemini.api.key")
-    String apiKey;
+    Optional<String> apiKey;
 
     @ConfigProperty(name = "gemini.model", defaultValue = "gemini-2.5-flash")
     String defaultModel;
@@ -38,7 +40,7 @@ public class GeminiAiService implements AiService {
 
     @PostConstruct
     void init() {
-        geminiClient = Client.builder().apiKey(apiKey).build();
+        geminiClient = Client.builder().apiKey(apiKey.orElse("")).build();
     }
 
     @Override
