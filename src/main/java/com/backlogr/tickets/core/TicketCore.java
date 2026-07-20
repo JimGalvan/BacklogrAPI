@@ -3,6 +3,8 @@ package com.backlogr.tickets.core;
 import com.backlogr.workspaces.core.BaseCore;
 import com.backlogr.connections.core.AuthTokenManager;
 import com.backlogr.connections.core.ProviderCore;
+import com.backlogr.connections.providers.ProviderAdapterResolver;
+import com.backlogr.connections.providers.WorkItemProviderAdapter;
 import com.backlogr.tickets.core.TicketUrlParser.ParsedTicketUrl;
 import com.backlogr.tickets.domain.Ticket;
 import com.backlogr.connections.domain.Connection;
@@ -48,6 +50,9 @@ public class TicketCore extends BaseCore {
     ProviderServiceResolver providerServiceResolver;
 
     @Inject
+    ProviderAdapterResolver providerAdapterResolver;
+
+    @Inject
     ProviderCore providerCore;
 
     @Inject
@@ -65,7 +70,7 @@ public class TicketCore extends BaseCore {
 
         ParsedTicketUrl parsed = TicketUrlParser.parse(request.url()).orElse(null);
         if (parsed == null) {
-            return Result.badRequest("Unrecognised tracker URL. Supported: Jira.");
+            return Result.badRequest("Unrecognised ticket URL. Supported: GitHub Issues and Jira.");
         }
 
         Provider ticketProvider = parsed.getProvider();
@@ -75,39 +80,22 @@ public class TicketCore extends BaseCore {
             return Result.conflict("Ticket " + parsed.getKey() + " has already been imported into this workspace.");
         }
 
-        ProviderService providerService = providerServiceResolver.resolve(ticketProvider).orElse(null);
-        if (providerService == null) {
-            return Result.badRequest("No integration available for source: " + ticketProvider);
-        }
-
         Connection connection = connectionRepository
-                .findByUserIdAndProvider(userId, providerService.getProvider())
+                .findByUserIdAndProvider(userId, ticketProvider)
                 .orElse(null);
-
         if (connection == null) {
             return Result.badRequest("No " + ticketProvider + " account connected. Please connect your account first.");
         }
 
-        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(connection, providerService);
-        if (!tokenResult.isSuccess()) {
-            return Result.badRequest(ticketProvider + " session expired. Please reconnect your account.");
-        }
-        AuthTokens tokens = tokenResult.getValue();
-        connection.accessCredential = tokens.accessToken();
-        connection.refreshCredential = tokens.refreshToken();
-        connection.credentialExpiry = tokens.tokenExpiry();
-
-        Result<TicketData> fetchResult = providerService.fetch(parsed.getKey(), connection.legacyContextId, tokens.accessToken());
-        if (!fetchResult.isSuccess()) {
-            return Result.internalError(fetchResult.getMessage());
-        }
+        Result<TicketData> fetchResult = fetchTicketData(connection, ticketProvider, parsed.getKey());
+        if (!fetchResult.isSuccess()) return fetchResult.asError();
 
         TicketData data = fetchResult.getValue();
         Ticket ticket = new Ticket();
         ticket.ticketKey = parsed.getKey();
         ticket.workspaceId = workspaceId;
         ticket.importedBy = userId;
-        ticket.projectKey = parsed.getKey().split("-")[0];
+        ticket.projectKey = parsed.getProjectKey();
         ticket.title = data.title();
         ticket.externalCreatedAt = data.externalCreatedAt();
         ticket.provider = ticketProvider;
@@ -131,29 +119,15 @@ public class TicketCore extends BaseCore {
 
         Ticket ticket = ticketResult.getValue();
 
-        ProviderService providerService = providerServiceResolver.resolve(ticket.getProvider()).orElse(null);
-        if (providerService == null) return Result.notFound("Provider client not found");
-
         Connection connection = connectionRepository
-                .findByUserIdAndProvider(userId, providerService.getProvider())
+                .findByUserIdAndProvider(userId, ticket.getProvider())
                 .orElse(null);
+        if (connection == null) return Result.notFound("Connection not found");
 
-        if (connection == null) return Result.notFound("user integration client not found");
-
-        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(connection, providerService);
-        if (!tokenResult.isSuccess()) {
-            logger.warnf("Token resolution failed for user %s on provider %s", userId, ticket.provider);
-            return Result.badRequest(ticket.provider + " session expired. Please reconnect your account.");
-        }
-        AuthTokens tokens = tokenResult.getValue();
-        connection.accessCredential = tokens.accessToken();
-        connection.refreshCredential = tokens.refreshToken();
-        connection.credentialExpiry = tokens.tokenExpiry();
-
-        Result<TicketData> dataResult = providerService.fetch(ticket.ticketKey, connection.legacyContextId, tokens.accessToken());
+        Result<TicketData> dataResult = fetchTicketData(connection, ticket.getProvider(), ticket.ticketKey);
         if (!dataResult.isSuccess()) {
             logger.errorf("Failed to fetch ticket %s from provider %s: %s", ticketKey, ticket.provider, dataResult.getMessage());
-            return Result.internalError(dataResult.getMessage());
+            return dataResult.asError();
         }
 
         logger.infof("Successfully fetched ticket %s from %s", ticketKey, ticket.provider);
@@ -180,25 +154,14 @@ public class TicketCore extends BaseCore {
 
         Ticket ticket = ticketResult.getValue();
 
-        ProviderService providerService = providerServiceResolver.resolve(ticket.getProvider()).orElse(null);
-        if (providerService == null) return Result.notFound("Provider client not found");
-
         Connection connection = connectionRepository
-                .findByUserIdAndProvider(userId, providerService.getProvider())
+                .findByUserIdAndProvider(userId, ticket.getProvider())
                 .orElse(null);
-        if (connection == null) return Result.notFound("User integration not found");
+        if (connection == null) return Result.notFound("Connection not found");
 
-        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(connection, providerService);
-        if (!tokenResult.isSuccess()) {
-            return Result.badRequest(ticket.provider + " session expired. Please reconnect your account.");
-        }
-        AuthTokens tokens = tokenResult.getValue();
-        connection.accessCredential = tokens.accessToken();
-        connection.refreshCredential = tokens.refreshToken();
-        connection.credentialExpiry = tokens.tokenExpiry();
-
-        Result<List<TicketComment>> commentsResult = providerService.fetchComments(ticket.ticketKey, connection.legacyContextId, tokens.accessToken());
-        if (!commentsResult.isSuccess()) return Result.internalError(commentsResult.getMessage());
+        Result<List<TicketComment>> commentsResult =
+                fetchTicketComments(connection, ticket.getProvider(), ticket.ticketKey);
+        if (!commentsResult.isSuccess()) return commentsResult.asError();
 
         List<TicketCommentResponse> response = commentsResult.getValue().stream()
                 .map(comment -> new TicketCommentResponse(
@@ -248,6 +211,46 @@ public class TicketCore extends BaseCore {
         return Result.ok(null);
     }
 
+    private Result<TicketData> fetchTicketData(Connection connection, Provider provider, String externalId) {
+        WorkItemProviderAdapter adapter = providerAdapterResolver
+                .resolve(provider, WorkItemProviderAdapter.class)
+                .orElse(null);
+        if (adapter != null) return adapter.fetchWorkItem(connection, externalId);
+
+        ProviderService providerService = providerServiceResolver.resolve(provider).orElse(null);
+        if (providerService == null) {
+            return Result.badRequest("No ticket integration is available for provider: " + provider);
+        }
+        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(connection, providerService);
+        if (!tokenResult.isSuccess()) {
+            return Result.badRequest(provider + " session expired. Please reconnect your account.");
+        }
+        AuthTokens tokens = tokenResult.getValue();
+        connection.accessCredential = tokens.accessToken();
+        connection.refreshCredential = tokens.refreshToken();
+        connection.credentialExpiry = tokens.tokenExpiry();
+        return providerService.fetch(externalId, connection.legacyContextId, tokens.accessToken());
+    }
+
+    private Result<List<TicketComment>> fetchTicketComments(
+            Connection connection, Provider provider, String externalId) {
+        WorkItemProviderAdapter adapter = providerAdapterResolver
+                .resolve(provider, WorkItemProviderAdapter.class)
+                .orElse(null);
+        if (adapter != null) return adapter.fetchComments(connection, externalId);
+
+        ProviderService providerService = providerServiceResolver.resolve(provider).orElse(null);
+        if (providerService == null) return Result.notFound("Provider client not found");
+        Result<AuthTokens> tokenResult = authTokenManager.resolveToken(connection, providerService);
+        if (!tokenResult.isSuccess()) {
+            return Result.badRequest(provider + " session expired. Please reconnect your account.");
+        }
+        AuthTokens tokens = tokenResult.getValue();
+        connection.accessCredential = tokens.accessToken();
+        connection.refreshCredential = tokens.refreshToken();
+        connection.credentialExpiry = tokens.tokenExpiry();
+        return providerService.fetchComments(externalId, connection.legacyContextId, tokens.accessToken());
+    }
     private Result<Ticket> resolveTicket(String ticketKey, UUID workspaceId) {
         return ticketRepository.findByTicketKeyAndWorkspaceId(ticketKey, workspaceId)
                 .map(Result::ok)

@@ -79,6 +79,30 @@ public class GitHubAppService {
         }
     }
 
+    public GitHubApiClient.Issue getIssue(long installationId, String owner, String repository, long issueNumber) {
+        try {
+            return apiClient.getIssue(
+                    bearer(installationToken(installationId)), configuration.apiVersion(),
+                    owner, repository, issueNumber);
+        } catch (ProviderException e) {
+            throw e;
+        } catch (WebApplicationException e) {
+            throw mapResource(e, "GitHub issue not found or is not accessible.");
+        }
+    }
+
+    public java.util.List<GitHubApiClient.IssueComment> getIssueComments(
+            long installationId, String owner, String repository, long issueNumber) {
+        try {
+            return apiClient.listIssueComments(
+                    bearer(installationToken(installationId)), configuration.apiVersion(),
+                    owner, repository, issueNumber);
+        } catch (ProviderException e) {
+            throw e;
+        } catch (WebApplicationException e) {
+            throw mapResource(e, "GitHub issue comments are not accessible.");
+        }
+    }
     private String appJwt() {
         Instant now = Instant.now();
         return Jwt.issuer(configuration.appId())
@@ -120,6 +144,12 @@ public class GitHubAppService {
         return "read".equals(value) || "write".equals(value);
     }
 
+    private static ProviderException mapResource(WebApplicationException e, String notFoundMessage) {
+        if (e.getResponse() != null && e.getResponse().getStatus() == 404) {
+            return new ProviderException(404, notFoundMessage);
+        }
+        return map(e);
+    }
     private static ProviderException map(WebApplicationException e) {
         int status = e.getResponse() == null ? 502 : e.getResponse().getStatus();
         return switch (status) {

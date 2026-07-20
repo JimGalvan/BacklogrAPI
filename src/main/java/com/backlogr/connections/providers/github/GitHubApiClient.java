@@ -48,7 +48,48 @@ public interface GitHubApiClient {
             @PathParam("owner") String owner,
             @PathParam("repository") String repository);
 
+    @GET
+    @Path("/repos/{owner}/{repository}/issues/{issueNumber}")
+    Issue getIssue(
+            @HeaderParam("Authorization") String authorization,
+            @HeaderParam("X-GitHub-Api-Version") String apiVersion,
+            @PathParam("owner") String owner,
+            @PathParam("repository") String repository,
+            @PathParam("issueNumber") long issueNumber);
+
+    @GET
+    @Path("/repos/{owner}/{repository}/issues/{issueNumber}/comments")
+    List<IssueComment> listIssueComments(
+            @HeaderParam("Authorization") String authorization,
+            @HeaderParam("X-GitHub-Api-Version") String apiVersion,
+            @PathParam("owner") String owner,
+            @PathParam("repository") String repository,
+            @PathParam("issueNumber") long issueNumber);
+
     record Account(long id, String login, String type) {}
+
+    record Label(String name) {}
+
+    record Issue(
+            long id,
+            long number,
+            String title,
+            String body,
+            String state,
+            @JsonProperty("created_at") Instant createdAt,
+            @JsonProperty("updated_at") Instant updatedAt,
+            Account user,
+            Account assignee,
+            List<Account> assignees,
+            List<Label> labels,
+            @JsonProperty("pull_request") JsonNode pullRequest) {}
+
+    record IssueComment(
+            long id,
+            String body,
+            Account user,
+            @JsonProperty("created_at") Instant createdAt,
+            @JsonProperty("updated_at") Instant updatedAt) {}
 
     record Repository(
             long id,

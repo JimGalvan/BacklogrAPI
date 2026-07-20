@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -120,6 +122,44 @@ class GitHubAuthorizationTest {
     }
 
     @Test
+    void importsGitHubIssueThroughWorkItemAdapter() {
+        Response registration = ConnectionTestSupport.register("github-ticket-import");
+        String token = registration.path("token");
+        String workspaceId = registration.path("defaultWorkspace.id");
+
+        Response begin = given().auth().oauth2(token).contentType("application/json")
+                .body(Map.of("provider", "GITHUB", "returnPath", "/onboarding"))
+                .post("/api/v1/connections/authorization");
+        String state = queryValue(begin.path("url"), "state");
+        given().redirects().follow(false)
+                .queryParam("state", state)
+                .queryParam("code", "test-code")
+                .queryParam("installation_id", "4242")
+                .queryParam("setup_action", "install")
+                .get("/api/v1/connections/authorization/callback")
+                .then().statusCode(303);
+
+        Map<String, String> request = Map.of(
+                "url", "https://github.com/Backlogr/Demo-Repository/issues/42");
+        given().auth().oauth2(token).contentType("application/json")
+                .body(request)
+                .post("/api/v1/workspaces/" + workspaceId + "/tickets/import")
+                .then().statusCode(201)
+                .body("ticketKey", equalTo("backlogr:demo-repository#42"))
+                .body("projectKey", equalTo("backlogr/demo-repository"))
+                .body("provider", equalTo("GITHUB"))
+                .body("title", equalTo("Provider-neutral onboarding"))
+                .body("status", equalTo("TODO"))
+                .body("assignee", equalTo("octocat"))
+                .body("tags", hasSize(2))
+                .body("description.content[0].content[0].text", equalTo("Imported from a GitHub Issue."));
+
+        given().auth().oauth2(token).contentType("application/json")
+                .body(request)
+                .post("/api/v1/workspaces/" + workspaceId + "/tickets/import")
+                .then().statusCode(409);
+    }
+    @Test
     void webhookRejectsInvalidSignature() {
         given().contentType("application/json")
                 .header("X-GitHub-Event", "installation")
@@ -162,6 +202,29 @@ class GitHubAuthorizationTest {
             );
         }
 
+        @Override
+        public GitHubApiClient.Issue getIssue(
+                long installationId, String owner, String repository, long issueNumber) {
+            return new GitHubApiClient.Issue(
+                    420L,
+                    issueNumber,
+                    "Provider-neutral onboarding",
+                    "Imported from a GitHub Issue.",
+                    "open",
+                    Instant.parse("2026-07-19T12:00:00Z"),
+                    Instant.parse("2026-07-19T12:30:00Z"),
+                    new GitHubApiClient.Account(1L, "reporter", "User"),
+                    new GitHubApiClient.Account(2L, "octocat", "User"),
+                    List.of(new GitHubApiClient.Account(2L, "octocat", "User")),
+                    List.of(new GitHubApiClient.Label("mvp"), new GitHubApiClient.Label("onboarding")),
+                    null);
+        }
+
+        @Override
+        public List<GitHubApiClient.IssueComment> getIssueComments(
+                long installationId, String owner, String repository, long issueNumber) {
+            return List.of();
+        }
         @Override
         public GitHubApiClient.Repository getRepository(
                 long installationId, String owner, String repository) {

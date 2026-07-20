@@ -17,28 +17,43 @@ import com.backlogr.connections.domain.dto.ConnectionTargetResponse;
 import com.backlogr.connections.domain.dto.ConnectionTestResponse;
 import com.backlogr.connections.providers.AuthorizationProviderAdapter;
 import com.backlogr.connections.providers.CredentialTestingProviderAdapter;
+import com.backlogr.connections.providers.WorkItemProviderAdapter;
 import com.backlogr.connections.repository.ConnectionRepository;
 import com.backlogr.connections.repository.ConnectionTargetRepository;
+import com.backlogr.tickets.domain.TicketComment;
+import com.backlogr.tickets.domain.TicketData;
+import com.backlogr.tickets.domain.TicketStatus;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * GitHub App installation flow: authorization happens by installing the Backlogr GitHub App,
- * and the callback carries {@code installation_id}/{@code setup_action} instead of OAuth codes.
+ * GitHub App adapter. It owns GitHub-specific authorization, installation credentials,
+ * and work-item mapping so the application core only depends on provider capabilities.
  */
 @ApplicationScoped
-public class GitHubConnectionAdapter implements AuthorizationProviderAdapter, CredentialTestingProviderAdapter {
+public class GitHubConnectionAdapter implements AuthorizationProviderAdapter,
+        CredentialTestingProviderAdapter, WorkItemProviderAdapter {
+
+    private static final Pattern ISSUE_ID = Pattern.compile("^([^:]+):([^#]+)#(\\d+)$");
 
     @Inject GitHubAppConfiguration configuration;
     @Inject GitHubAppService gitHub;
     @Inject UserRepository userRepository;
     @Inject ConnectionRepository connectionRepository;
     @Inject ConnectionTargetRepository targetRepository;
+    @Inject ObjectMapper objectMapper;
 
     @Override
     public Provider provider() {
@@ -95,6 +110,97 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter, Cr
         }
     }
 
+    @Override
+    public Result<TicketData> fetchWorkItem(Connection connection, String externalId) {
+        IssueLocator locator = parseIssueId(externalId);
+        if (locator == null) return Result.badRequest("The GitHub issue identifier is invalid.");
+        ConnectionTarget target = activeTarget(connection);
+        if (target == null) return Result.conflict("The GitHub connection has no active installation.");
+        try {
+            GitHubApiClient.Issue issue = gitHub.getIssue(
+                    Long.parseLong(target.externalTargetId), locator.owner(), locator.repository(), locator.number());
+            if (issue.pullRequest() != null && !issue.pullRequest().isNull()) {
+                return Result.badRequest("Pull requests cannot be imported as tickets. Use a GitHub Issue URL.");
+            }
+            String assignee = issue.assignees() != null && !issue.assignees().isEmpty()
+                    ? issue.assignees().getFirst().login()
+                    : issue.assignee() == null ? null : issue.assignee().login();
+            List<String> labels = issue.labels() == null
+                    ? List.of()
+                    : issue.labels().stream().map(GitHubApiClient.Label::name).toList();
+            return Result.ok(new TicketData(
+                    externalId,
+                    issue.title(),
+                    toDocument(issue.body()),
+                    "closed".equalsIgnoreCase(issue.state()) ? TicketStatus.DONE : TicketStatus.TODO,
+                    null,
+                    assignee,
+                    null,
+                    labels,
+                    issue.createdAt()));
+        } catch (GitHubAppService.ProviderException e) {
+            return Result.error(e.status(), e.getMessage());
+        }
+    }
+
+    @Override
+    public Result<List<TicketComment>> fetchComments(Connection connection, String externalId) {
+        IssueLocator locator = parseIssueId(externalId);
+        if (locator == null) return Result.badRequest("The GitHub issue identifier is invalid.");
+        ConnectionTarget target = activeTarget(connection);
+        if (target == null) return Result.conflict("The GitHub connection has no active installation.");
+        try {
+            List<TicketComment> comments = gitHub.getIssueComments(
+                            Long.parseLong(target.externalTargetId), locator.owner(), locator.repository(), locator.number())
+                    .stream()
+                    .map(comment -> new TicketComment(
+                            Long.toString(comment.id()),
+                            null,
+                            comment.user() == null ? "Unknown GitHub user" : comment.user().login(),
+                            toDocument(comment.body()),
+                            comment.createdAt(),
+                            comment.updatedAt()))
+                    .toList();
+            return Result.ok(comments);
+        } catch (GitHubAppService.ProviderException e) {
+            return Result.error(e.status(), e.getMessage());
+        }
+    }
+
+    private ConnectionTarget activeTarget(Connection connection) {
+        return connection == null ? null : targetRepository.findActiveByConnectionId(connection.id).orElse(null);
+    }
+
+    private static IssueLocator parseIssueId(String externalId) {
+        if (externalId == null) return null;
+        Matcher matcher = ISSUE_ID.matcher(externalId);
+        if (!matcher.matches()) return null;
+        try {
+            return new IssueLocator(matcher.group(1), matcher.group(2), Long.parseLong(matcher.group(3)));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private JsonNode toDocument(String markdown) {
+        ObjectNode document = objectMapper.createObjectNode();
+        document.put("type", "doc");
+        document.put("version", 1);
+        ArrayNode content = document.putArray("content");
+        if (markdown == null || markdown.isBlank()) return document;
+        for (String line : markdown.split("\\R", -1)) {
+            ObjectNode paragraph = content.addObject();
+            paragraph.put("type", "paragraph");
+            ArrayNode paragraphContent = paragraph.putArray("content");
+            if (!line.isEmpty()) {
+                ObjectNode text = paragraphContent.addObject();
+                text.put("type", "text");
+                text.put("text", line);
+            }
+        }
+        return document;
+    }
+
     private AuthorizationCallbackResponse upsert(
             UUID userId, String returnPath, GitHubApiClient.Installation installation) {
         User user = userRepository.findById(userId);
@@ -106,7 +212,6 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter, Cr
             connection.user = user;
             connection.provider = Provider.GITHUB;
             connection.authMethod = AuthMethod.APP_INSTALLATION;
-
         }
         connection.status = ConnectionStatus.ACTIVE;
         connection.externalIdentity = installation.account().login();
@@ -114,9 +219,7 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter, Cr
         connection.refreshCredential = null;
         connection.credentialExpiry = null;
         connection.providerMetadata = "{\"repositorySelection\":\"" + installation.repositorySelection() + "\"}";
-        if (isNew) {
-            connectionRepository.persist(connection);
-        }
+        if (isNew) connectionRepository.persist(connection);
         for (ConnectionTarget old : targetRepository.findOwnedByConnectionId(connection.id, userId)) {
             old.status = ConnectionTargetStatus.INACTIVE;
         }
@@ -134,9 +237,7 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter, Cr
                 ? ConnectionTargetType.ORGANIZATION : ConnectionTargetType.PERSONAL_ACCOUNT;
         target.status = ConnectionTargetStatus.ACTIVE;
         target.providerMetadata = connection.providerMetadata;
-        if (isNewTarget) {
-            targetRepository.persist(target);
-        }
+        if (isNewTarget) targetRepository.persist(target);
         connectionRepository.flush();
         targetRepository.flush();
         return new AuthorizationCallbackResponse(toResponse(connection), toResponse(target), returnPath);
@@ -155,4 +256,6 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter, Cr
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
+
+    private record IssueLocator(String owner, String repository, long number) {}
 }
