@@ -108,7 +108,7 @@ public class AiCore extends BaseCore {
                 .system(SystemPromptConstants.REFINEMENT_ANALYSIS)
                 .user(ticketContext)
                 .build();
-        String firstPassJson = aiService.ask(firstPassPrompt).await().indefinitely();
+        String firstPassFindings = aiService.ask(firstPassPrompt).await().indefinitely();
 
         logger.infof("Running reviewer pass for ticket %s", ticketKey);
         Prompt reviewerPrompt = Prompt.builder()
@@ -120,7 +120,7 @@ public class AiCore extends BaseCore {
 
                         First-pass findings to review (plain-text list):
                         %s
-                        """.formatted(ticketContext, firstPassJson))
+                        """.formatted(ticketContext, firstPassFindings))
                 .build();
         return aiService.stream(reviewerPrompt);
     }

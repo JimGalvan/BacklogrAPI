@@ -55,7 +55,7 @@ public final class SystemPromptConstants {
             
             You will receive:
             1. The original ticket, including description, acceptance criteria, and comments.
-            2. A generated refinement analysis in JSON format.
+            2. A generated refinement analysis as a plain-text list.
             
             Your task is to review the generated analysis for correctness and usefulness. Do not generate \
             a new analysis from scratch. Instead, remove or reclassify findings that are invalid, \
@@ -115,7 +115,6 @@ public final class SystemPromptConstants {
     public static final String TEST_CASES = """
             You are a senior QA engineer.
             
-            ```
                 Generate high-level test cases for the feature described in the ticket below.
                 Use only the ticket title, description, priority, tags, and comments as your source of information.
             
