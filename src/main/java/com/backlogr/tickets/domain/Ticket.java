@@ -34,6 +34,9 @@ public class Ticket extends BaseEntity {
     @Column(name = "project_key", nullable = false)
     public String projectKey;
 
+    @Column(name = "external_url")
+    public String externalUrl;
+
     @Column(nullable = false)
     public String title;
 

@@ -15,6 +15,7 @@ public interface TicketDataMapper {
     @Mapping(target = "importedBy",  source = "ticket.importedBy")
     @Mapping(target = "projectKey",  source = "ticket.projectKey")
     @Mapping(target = "provider",    source = "ticket.provider")
+    @Mapping(target = "externalUrl", source = "ticket.externalUrl")
     @Mapping(target = "createdAt",   source = "ticket.externalCreatedAt")
     @Mapping(target = "importedAt",  source = "ticket.createdAt")
     @Mapping(target = "title",       source = "ticketData.title")

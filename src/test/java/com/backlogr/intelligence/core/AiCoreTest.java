@@ -203,6 +203,7 @@ class AiCoreTest {
                 "backlogr/demo",
                 "Provider-neutral AI",
                 Provider.GITHUB,
+                "https://github.com/backlogr/demo/issues/42",
                 document("Generate insights from the issue and comments."),
                 TicketStatus.TODO,
                 TicketPriority.HIGH,

@@ -167,6 +167,7 @@ class GitHubAuthorizationTest {
                 .body("ticketKey", equalTo("backlogr:demo-repository#42"))
                 .body("projectKey", equalTo("backlogr/demo-repository"))
                 .body("provider", equalTo("GITHUB"))
+                .body("externalUrl", equalTo("https://github.com/Backlogr/Demo-Repository/issues/42"))
                 .body("title", equalTo("Provider-neutral onboarding"))
                 .body("status", equalTo("TODO"))
                 .body("assignee", equalTo("octocat"))

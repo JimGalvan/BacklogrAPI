@@ -96,6 +96,7 @@ public class TicketCore extends BaseCore {
         ticket.workspaceId = workspaceId;
         ticket.importedBy = userId;
         ticket.projectKey = parsed.getProjectKey();
+        ticket.externalUrl = request.url().strip();
         ticket.title = data.title();
         ticket.externalCreatedAt = data.externalCreatedAt();
         ticket.provider = ticketProvider;

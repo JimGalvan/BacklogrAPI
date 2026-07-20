@@ -17,6 +17,7 @@ public record TicketAggregateResponse(
     String projectKey,
     String title,
     Provider provider,
+    String externalUrl,
     JsonNode description,
     TicketStatus status,
     TicketPriority priority,
