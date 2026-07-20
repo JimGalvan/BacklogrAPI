@@ -16,6 +16,7 @@ import io.smallrye.mutiny.Multi;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.util.UUID;
 
@@ -33,6 +34,9 @@ public class AiCore extends BaseCore {
 
     @Inject
     AiTelemetry aiTelemetry;
+
+    @ConfigProperty(name = "backlogr.ai.provider", defaultValue = "GEMINI")
+    AiModelProvider aiModelProvider;
 
     public Multi<String> getTlDr(UUID userId, UUID workspaceId, String ticketKey) {
         TelemetrySpan telemetrySpan = aiTelemetry.start("tldr", workspaceId, ticketKey);
@@ -126,7 +130,7 @@ public class AiCore extends BaseCore {
     }
 
     private AiService getAiService() {
-        return aiServiceFactory.resolve(AiModelProvider.GEMINI)
+        return aiServiceFactory.resolve(aiModelProvider)
                 .orElseThrow(() -> new WebApplicationException("AI service not available.", 503));
     }
 }
