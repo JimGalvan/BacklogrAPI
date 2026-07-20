@@ -12,7 +12,7 @@ public class CodeIntelligenceGateway {
     @RestClient
     CodeIntelligenceClient client;
 
-    @ConfigProperty(name = "backlogr.code-intelligence.service-secret")
+    @ConfigProperty(name = "code-intelligence.service-secret")
     String serviceSecret;
 
     public CodeIntelligenceContracts.IndexResponse index(CodeIntelligenceContracts.IndexRequest request) {

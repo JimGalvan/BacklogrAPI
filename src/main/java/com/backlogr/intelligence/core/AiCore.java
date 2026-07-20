@@ -35,7 +35,7 @@ public class AiCore extends BaseCore {
     @Inject
     AiTelemetry aiTelemetry;
 
-    @ConfigProperty(name = "backlogr.ai.provider", defaultValue = "GEMINI")
+    @ConfigProperty(name = "ai.provider", defaultValue = "GEMINI")
     AiModelProvider aiModelProvider;
 
     public Multi<String> getTlDr(UUID userId, UUID workspaceId, String ticketKey) {
