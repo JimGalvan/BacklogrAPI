@@ -4,66 +4,78 @@ import com.backlogr.tickets.domain.dto.TicketCommentResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.enterprise.context.ApplicationScoped;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-/**
- * Renders ticket content into plain text suitable for prompts. Handles Jira's
- * Atlassian Document Format (ADF) for descriptions and comment bodies.
- */
+/** Converts normalized ticket descriptions and comments into prompt-safe plain text. */
 @ApplicationScoped
 public class TicketContentFormatter {
 
     public String formatComments(List<TicketCommentResponse> comments) {
-        if (comments.isEmpty()) return "No comments.";
+        if (comments == null || comments.isEmpty()) return "No comments.";
 
-        // TODO: remove magic numbers
-        // TODO: cache repeated data
         return IntStream.range(0, comments.size())
-                .mapToObj(index -> {
-                    TicketCommentResponse comment = comments.get(index);
-                    String author = comment.authorName() != null ? comment.authorName() : "Unknown";
-                    String body = extractText(comment.body());
-                    String id = comment.id();
-                    return "[%d] - id:[%s] %s: %s".formatted(index + 1, id, author, body);
-                })
+                .mapToObj(index -> formatComment(index + 1, comments.get(index)))
                 .collect(Collectors.joining("\n"));
     }
 
-    // TODO: refactor this function, is too specific to Jira and complex
+    private String formatComment(int number, TicketCommentResponse comment) {
+        List<String> metadata = new ArrayList<>();
+        if (comment.id() != null && !comment.id().isBlank()) {
+            metadata.add("id=" + comment.id());
+        }
+
+        String author = comment.authorName();
+        metadata.add("author=" + (author == null || author.isBlank() ? "Unknown" : author));
+
+        if (comment.authorEmail() != null && !comment.authorEmail().isBlank()) {
+            metadata.add("email=" + comment.authorEmail());
+        }
+        if (comment.createdAt() != null) {
+            metadata.add("created=" + comment.createdAt());
+        }
+        if (comment.updatedAt() != null && !comment.updatedAt().equals(comment.createdAt())) {
+            metadata.add("updated=" + comment.updatedAt());
+        }
+
+        String body = extractText(comment.body()).strip();
+        if (body.isBlank()) body = "(empty comment)";
+
+        return new StringBuilder("Comment ")
+                .append(number)
+                .append(" [")
+                .append(String.join(", ", metadata))
+                .append("]: ")
+                .append(body)
+                .toString();
+    }
+
     /**
-     * Recursively walks a JsonNode produced by Jira's Atlassian Document Format
-     * and returns the visible plain text, preserving paragraph and list breaks.
+     * Recursively walks the normalized document JSON used for ticket descriptions
+     * and comments, returning visible plain text while preserving block breaks.
      */
     public String extractText(JsonNode node) {
         if (node == null || node.isNull()) return "";
 
         String type = node.path("type").asText("");
-
-        // leaf: plain text node
         if ("text".equals(type)) {
             return node.path("text").asText("");
         }
-
-        // leaf: inline nodes with no useful text
         if ("hardBreak".equals(type) || "rule".equals(type)) {
             return "\n";
         }
 
-        // recurse into content array
         JsonNode content = node.path("content");
         if (content.isMissingNode() || !content.isArray()) return "";
 
         StringBuilder builder = new StringBuilder();
         content.forEach(child -> {
             String childText = extractText(child);
-            if (!childText.isBlank()) {
-                builder.append(childText);
-            }
+            if (!childText.isBlank()) builder.append(childText);
         });
 
-        // block-level nodes get a trailing newline so paragraphs/list items are separated
         String result = builder.toString();
         boolean isBlock = switch (type) {
             case "paragraph", "heading", "listItem",
@@ -71,7 +83,6 @@ public class TicketContentFormatter {
                  "codeBlock", "panel" -> true;
             default -> false;
         };
-
         return isBlock ? result + "\n" : result;
     }
 }

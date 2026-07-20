@@ -1,27 +1,23 @@
 package com.backlogr.intelligence.core;
 
-import com.backlogr.workspaces.core.BaseCore;
-import com.backlogr.tickets.core.TicketCore;
-import com.backlogr.tickets.domain.dto.TicketAggregateResponse;
-import com.backlogr.tickets.domain.dto.TicketCommentResponse;
-import com.backlogr.tickets.domain.dto.TicketWithComments;
+import com.backlogr.common.Result;
 import com.backlogr.intelligence.domain.AiModelProvider;
 import com.backlogr.intelligence.domain.Prompt;
 import com.backlogr.intelligence.domain.SystemPromptConstants;
 import com.backlogr.intelligence.providers.AiService;
 import com.backlogr.intelligence.providers.AiServiceFactory;
-import com.backlogr.common.Result;
 import com.backlogr.tickets.common.TicketContentFormatter;
+import com.backlogr.tickets.core.TicketCore;
+import com.backlogr.tickets.domain.dto.TicketWithComments;
+import com.backlogr.workspaces.core.BaseCore;
 import io.smallrye.mutiny.Multi;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.WebApplicationException;
 import org.jboss.logging.Logger;
 
-import java.util.List;
 import java.util.UUID;
 
-// TODO: Refactor User prompt creation to use a agnostic factory and build them dynamically
 @ApplicationScoped
 public class AiCore extends BaseCore {
 
@@ -37,10 +33,10 @@ public class AiCore extends BaseCore {
         logger.infof("Generating TL;DR for ticket %s in workspace %s", ticketKey, workspaceId);
 
         TicketWithComments ticketWithComments = getTicketWithComments(userId, workspaceId, ticketKey);
-        AiService aiService = getAiService();
-
-        TicketAggregateResponse ticket = ticketWithComments.ticket();
-        List<TicketCommentResponse> comments = ticketWithComments.comments();
+        var ticket = ticketWithComments.ticket();
+        var comments = ticketWithComments.comments();
+        String description = ticketContentFormatter.extractText(ticket.description());
+        String formattedComments = ticketContentFormatter.formatComments(comments);
 
         Prompt prompt = Prompt.builder()
                 .system(SystemPromptConstants.TLDR)
@@ -52,68 +48,65 @@ public class AiCore extends BaseCore {
 
                         Comments:
                         %s
-                        """.formatted(
-                        ticket.title(),
-                        ticketContentFormatter.extractText(ticket.description()),
-                        ticketContentFormatter.formatComments(comments)
-                ))
+                        """.formatted(ticket.title(), description, formattedComments))
                 .build();
-        return aiService.stream(prompt);
+        return getAiService().stream(prompt);
     }
 
     public Multi<String> generateTestCases(UUID userId, UUID workspaceId, String ticketKey) {
         logger.infof("Generating test cases for ticket %s in workspace %s", ticketKey, workspaceId);
 
         TicketWithComments ticketWithComments = getTicketWithComments(userId, workspaceId, ticketKey);
-        AiService aiService = getAiService();
-
-        TicketAggregateResponse ticket = ticketWithComments.ticket();
-        List<TicketCommentResponse> comments = ticketWithComments.comments();
+        var ticket = ticketWithComments.ticket();
+        var comments = ticketWithComments.comments();
+        String description = ticketContentFormatter.extractText(ticket.description());
+        String priority = ticket.priority() == null ? "Not set" : ticket.priority().name();
+        String tags = ticket.tags() == null || ticket.tags().isEmpty()
+                ? "None"
+                : String.join(", ", ticket.tags());
+        String formattedComments = ticketContentFormatter.formatComments(comments);
 
         Prompt prompt = Prompt.builder()
                 .system(SystemPromptConstants.TEST_CASES)
-                .user("""
-                        Ticket: %s
-
-                        Description:
-                        %s
-
-                        Comments:
-                        %s
-                        """.formatted(
-                        ticket.title(),
-                        ticketContentFormatter.extractText(ticket.description()),
-                        ticketContentFormatter.formatComments(comments)
-                ))
-                .build();
-        return aiService.stream(prompt);
-    }
-
-    public Multi<String> runRefinementAnalysis(UUID userId, UUID workspaceId, String ticketKey) {
-        logger.infof("Running refinement analysis for ticket %s in workspace %s", ticketKey, workspaceId);
-
-        TicketWithComments ticketWithComments = getTicketWithComments(userId, workspaceId, ticketKey);
-        AiService aiService = getAiService();
-
-        TicketAggregateResponse ticket = ticketWithComments.ticket();
-        List<TicketCommentResponse> comments = ticketWithComments.comments();
-
-        logger.infof("Running first-pass refinement analysis for ticket %s", ticketKey);
-        Prompt firstPassPrompt = Prompt.builder()
-                .system(SystemPromptConstants.REFINEMENT_ANALYSIS)
                 .user("""
                         Ticket title: %s
 
                         Description:
                         %s
 
+                        Priority: %s
+                        Tags: %s
+
                         Comments:
                         %s
-                        """.formatted(
-                        ticket.title(),
-                        ticketContentFormatter.extractText(ticket.description()),
-                        ticketContentFormatter.formatComments(comments)
-                ))
+                        """.formatted(ticket.title(), description, priority, tags, formattedComments))
+                .build();
+        return getAiService().stream(prompt);
+    }
+
+    public Multi<String> runRefinementAnalysis(UUID userId, UUID workspaceId, String ticketKey) {
+        logger.infof("Running refinement analysis for ticket %s in workspace %s", ticketKey, workspaceId);
+
+        TicketWithComments ticketWithComments = getTicketWithComments(userId, workspaceId, ticketKey);
+        var ticket = ticketWithComments.ticket();
+        var comments = ticketWithComments.comments();
+        String description = ticketContentFormatter.extractText(ticket.description());
+        String formattedComments = ticketContentFormatter.formatComments(comments);
+        String ticketContext = """
+                Ticket title: %s
+
+                Description:
+                %s
+
+                Comments:
+                %s
+                """.formatted(ticket.title(), description, formattedComments);
+        AiService aiService = getAiService();
+
+        logger.infof("Running first-pass refinement analysis for ticket %s", ticketKey);
+        Prompt firstPassPrompt = Prompt.builder()
+                .system(SystemPromptConstants.REFINEMENT_ANALYSIS)
+                .user(ticketContext)
                 .build();
         String firstPassJson = aiService.ask(firstPassPrompt).await().indefinitely();
 
@@ -121,24 +114,13 @@ public class AiCore extends BaseCore {
         Prompt reviewerPrompt = Prompt.builder()
                 .system(SystemPromptConstants.REFINEMENT_REVIEWER)
                 .user("""
-                        Ticket title: %s
-
-                        Description:
-                        %s
-
-                        Comments:
                         %s
 
                         ---
 
                         First-pass findings to review (plain-text list):
                         %s
-                        """.formatted(
-                        ticket.title(),
-                        ticketContentFormatter.extractText(ticket.description()),
-                        ticketContentFormatter.formatComments(comments),
-                        firstPassJson
-                ))
+                        """.formatted(ticketContext, firstPassJson))
                 .build();
         return aiService.stream(reviewerPrompt);
     }
@@ -155,5 +137,4 @@ public class AiCore extends BaseCore {
         return AiServiceFactory.build(AiModelProvider.GEMINI)
                 .orElseThrow(() -> new WebApplicationException("AI service not available.", 503));
     }
-
 }
