@@ -80,24 +80,29 @@ public class OpenAiAiService implements AiService {
         return openAiHttpClient
                 .streamChat(authorizationHeader(), buildRequest(prompt, true))
                 .map(this::parseToken)
-                .filter(token -> token != null && !token.isEmpty());
+                .filter(token -> !token.isEmpty());
     }
 
     public Uni<String> fallbackAsk(Prompt prompt) {
         return Uni.createFrom().item("AI service is currently unavailable. Please try again later.");
     }
 
-    private String parseToken(String eventData) {
-        if (eventData == null || eventData.isBlank()) return null;
+    /**
+     * Returns the text of one streamed chunk, or an empty string for chunks that carry
+     * no text — the "[DONE]" sentinel, the opening role-only delta, and anything
+     * unparseable. Never returns null: Mutiny's map() rejects null items.
+     */
+    String parseToken(String eventData) {
+        if (eventData == null || eventData.isBlank()) return "";
         String payload = eventData.strip();
-        if (STREAM_DONE_SENTINEL.equals(payload)) return null;
+        if (STREAM_DONE_SENTINEL.equals(payload)) return "";
         try {
             OpenAiChatResponse chunk = objectMapper.readValue(payload, OpenAiChatResponse.class);
             OpenAiMessage delta = firstChoice(chunk, OpenAiChatResponse.Choice::delta);
-            return delta == null ? null : delta.content();
+            return delta == null || delta.content() == null ? "" : delta.content();
         } catch (Exception exception) {
             logger.warnf("Skipping unparseable OpenAI stream payload: %s", payload);
-            return null;
+            return "";
         }
     }
 
