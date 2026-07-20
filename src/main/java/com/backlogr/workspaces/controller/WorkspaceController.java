@@ -25,7 +25,6 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -52,8 +51,6 @@ public class WorkspaceController extends BaseController {
     @Inject
     TicketCore ticketCore;
 
-    @Inject
-    JsonWebToken jwt;
 
     @POST
     @Operation(summary = "Create a workspace", description = "Creates a workspace and automatically adds the owner as a member.")
@@ -66,7 +63,7 @@ public class WorkspaceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.UNPROCESSABLE_ENTITY,  description = HttpStatus.Description.UNPROCESSABLE_ENTITY)
     })
     public Response createWorkspace(@Valid CreateWorkspaceRequest request) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         Result<WorkspaceResponse> result = workspaceCore.createWorkspace(userId, request);
         return toResponse(result);
     }
@@ -108,7 +105,7 @@ public class WorkspaceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.CONFLICT,   description = HttpStatus.Description.CONFLICT)
     })
     public Response inviteMember(@PathParam("workspaceId") UUID workspaceId, @Valid InviteMemberRequest request) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         Result<WorkspaceMemberResponse> result = workspaceCore.inviteMember(userId, workspaceId, request);
         return toResponse(result);
     }
@@ -123,7 +120,7 @@ public class WorkspaceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.NOT_FOUND,   description = HttpStatus.Description.NOT_FOUND)
     })
     public Response removeMember(@PathParam("workspaceId") UUID workspaceId, @PathParam("userId") UUID targetUserId) {
-        UUID authenticatedUserId = UUID.fromString(jwt.getSubject());
+        UUID authenticatedUserId = authenticatedUserId();
         Result<Void> result = workspaceCore.removeMember(authenticatedUserId, workspaceId, targetUserId);
         if (!result.isSuccess()) return toResponse(result);
         return Response.noContent().build();
@@ -141,7 +138,7 @@ public class WorkspaceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.UNPROCESSABLE_ENTITY, description = HttpStatus.Description.UNPROCESSABLE_ENTITY)
     })
     public Response importTicket(@PathParam("workspaceId") UUID workspaceId, @Valid TicketImportRequest request) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         return toResponse(ticketCore.importTicket(userId, workspaceId, request));
     }
 
@@ -156,7 +153,7 @@ public class WorkspaceController extends BaseController {
     public Response getTickets(
             @PathParam("workspaceId") UUID workspaceId,
             @QueryParam("mine") @DefaultValue("false") boolean mine) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         return toResponse(ticketCore.getTickets(userId, workspaceId, mine));
     }
 
@@ -169,7 +166,7 @@ public class WorkspaceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.NOT_FOUND, description = HttpStatus.Description.NOT_FOUND)
     })
     public Response getTicket(@PathParam("workspaceId") UUID workspaceId, @PathParam("ticketKey") String ticketKey) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         return toResponse(ticketCore.getTicket(userId, workspaceId, ticketKey));
     }
 
@@ -182,7 +179,7 @@ public class WorkspaceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.NOT_FOUND, description = HttpStatus.Description.NOT_FOUND)
     })
     public Response getTicketComments(@PathParam("workspaceId") UUID workspaceId, @PathParam("ticketKey") String ticketKey) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         return toResponse(ticketCore.getTicketComments(userId, workspaceId, ticketKey));
     }
 
@@ -195,7 +192,7 @@ public class WorkspaceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.NOT_FOUND,  description = HttpStatus.Description.NOT_FOUND)
     })
     public Response deleteTicket(@PathParam("workspaceId") UUID workspaceId, @PathParam("ticketKey") String ticketKey) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         Result<Void> result = ticketCore.deleteTicket(userId, workspaceId, ticketKey);
         if (!result.isSuccess()) return toResponse(result);
         return Response.noContent().build();

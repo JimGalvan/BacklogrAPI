@@ -12,7 +12,6 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 
-import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponses;
@@ -36,8 +35,6 @@ public class AiController extends BaseController {
     @Inject
     AiCore aiCore;
 
-    @Inject
-    JsonWebToken jwt;
 
     @GET
     @Path("/tickets/{ticketKey}/test-cases")
@@ -55,7 +52,7 @@ public class AiController extends BaseController {
     public Multi<String> generateTestCases(
             @PathParam("workspaceId") UUID workspaceId,
             @PathParam("ticketKey")   String ticketKey) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         return aiCore.generateTestCases(userId, workspaceId, ticketKey);
     }
 
@@ -75,7 +72,7 @@ public class AiController extends BaseController {
     public Multi<String> runRefinementAnalysis(
             @PathParam("workspaceId") UUID workspaceId,
             @PathParam("ticketKey")   String ticketKey) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         return aiCore.runRefinementAnalysis(userId, workspaceId, ticketKey);
     }
 
@@ -95,7 +92,7 @@ public class AiController extends BaseController {
     public Multi<String> getTlDr(
             @PathParam("workspaceId") UUID workspaceId,
             @PathParam("ticketKey")   String ticketKey) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         return aiCore.getTlDr(userId, workspaceId, ticketKey);
     }
 }

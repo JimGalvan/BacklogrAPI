@@ -23,7 +23,6 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.core.UriInfo;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.security.SecurityRequirement;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
@@ -42,7 +41,6 @@ public class ConnectionController extends BaseController {
 
     @Inject ConnectionCore connectionCore;
     @Inject ConnectionAuthorizationCore authorizationCore;
-    @Inject JsonWebToken jwt;
     @ConfigProperty(name = "frontend.url") URI frontendUrl;
 
     // --- Read ---
@@ -52,7 +50,7 @@ public class ConnectionController extends BaseController {
     @SecurityRequirement(name = "jwt")
     @Operation(summary = "List the authenticated user's connections")
     public Response list() {
-        return toResponse(connectionCore.list(userId()));
+        return toResponse(connectionCore.list(authenticatedUserId()));
     }
 
     @GET
@@ -60,7 +58,7 @@ public class ConnectionController extends BaseController {
     @Authenticated
     @SecurityRequirement(name = "jwt")
     public Response get(@PathParam("connectionId") UUID connectionId) {
-        return toResponse(connectionCore.get(userId(), connectionId));
+        return toResponse(connectionCore.get(authenticatedUserId(), connectionId));
     }
 
     @GET
@@ -68,7 +66,7 @@ public class ConnectionController extends BaseController {
     @Authenticated
     @SecurityRequirement(name = "jwt")
     public Response listTargets(@PathParam("connectionId") UUID connectionId) {
-        return toResponse(connectionCore.listTargets(userId(), connectionId));
+        return toResponse(connectionCore.listTargets(authenticatedUserId(), connectionId));
     }
 
     @GET
@@ -77,7 +75,7 @@ public class ConnectionController extends BaseController {
     @SecurityRequirement(name = "jwt")
     public Response getTarget(@PathParam("connectionId") UUID connectionId,
                               @PathParam("targetId") UUID targetId) {
-        return toResponse(connectionCore.getTarget(userId(), connectionId, targetId));
+        return toResponse(connectionCore.getTarget(authenticatedUserId(), connectionId, targetId));
     }
 
     // --- Lifecycle ---
@@ -89,7 +87,7 @@ public class ConnectionController extends BaseController {
     @SecurityRequirement(name = "jwt")
     @Operation(summary = "Begin the authorization flow for a provider")
     public Response begin(@Valid AuthorizationRequest request) {
-        return toResponse(authorizationCore.begin(userId(), request));
+        return toResponse(authorizationCore.begin(authenticatedUserId(), request));
     }
 
     @POST
@@ -98,7 +96,7 @@ public class ConnectionController extends BaseController {
     @SecurityRequirement(name = "jwt")
     @Operation(summary = "Test that a connection's credentials are still valid")
     public Response test(@PathParam("connectionId") UUID connectionId) {
-        return toResponse(authorizationCore.test(userId(), connectionId));
+        return toResponse(authorizationCore.test(authenticatedUserId(), connectionId));
     }
 
     @DELETE
@@ -107,7 +105,7 @@ public class ConnectionController extends BaseController {
     @SecurityRequirement(name = "jwt")
     @Operation(summary = "Disconnect and remove a connection")
     public Response disconnect(@PathParam("connectionId") UUID connectionId) {
-        Result<Void> result = authorizationCore.disconnect(userId(), connectionId);
+        Result<Void> result = authorizationCore.disconnect(authenticatedUserId(), connectionId);
         return result.isSuccess() ? Response.noContent().build() : toResponse(result);
     }
 
@@ -137,7 +135,4 @@ public class ConnectionController extends BaseController {
         return Response.seeOther(callback).build();
     }
 
-    private UUID userId() {
-        return UUID.fromString(jwt.getSubject());
-    }
 }

@@ -14,7 +14,6 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -36,8 +35,6 @@ public class OnboardingController extends BaseController {
     @Inject
     OnboardingCore onboardingCore;
 
-    @Inject
-    JsonWebToken jwt;
 
     @GET
     @Operation(summary = "Get onboarding state")
@@ -46,7 +43,7 @@ public class OnboardingController extends BaseController {
         @APIResponse(responseCode = HttpStatus.UNAUTHORIZED, description = HttpStatus.Description.UNAUTHORIZED)
     })
     public Response getStatus() {
-        Result<OnboardingResponse> result = onboardingCore.getStatus(UUID.fromString(jwt.getSubject()));
+        Result<OnboardingResponse> result = onboardingCore.getStatus(authenticatedUserId());
         return toResponse(result);
     }
 
@@ -54,7 +51,7 @@ public class OnboardingController extends BaseController {
     @Path("/complete")
     @Operation(summary = "Complete onboarding")
     public Response complete() {
-        Result<OnboardingResponse> result = onboardingCore.complete(UUID.fromString(jwt.getSubject()));
+        Result<OnboardingResponse> result = onboardingCore.complete(authenticatedUserId());
         return toResponse(result);
     }
 }

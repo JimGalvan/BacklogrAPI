@@ -10,6 +10,7 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
 import java.security.PrivateKey;
 import java.time.Instant;
 import java.util.Map;
+import java.util.function.Supplier;
 
 @ApplicationScoped
 public class GitHubAppService {
@@ -20,7 +21,7 @@ public class GitHubAppService {
 
     public GitHubApiClient.Installation authorize(String code, long installationId) {
         if (code == null || code.isBlank()) throw new ProviderException(400, "GitHub authorization code is missing.");
-        try {
+        return callProvider(() -> {
             GitHubOAuthClient.TokenResponse token = oauthClient.exchange(
                     configuration.clientId(), configuration.clientSecret(), code);
             if (token == null || token.accessToken() == null || token.accessToken().isBlank()) {
@@ -35,15 +36,11 @@ public class GitHubAppService {
                             "The GitHub installation is not accessible to the authorizing user."));
             validateInstallation(installation);
             return installation;
-        } catch (ProviderException e) {
-            throw e;
-        } catch (WebApplicationException e) {
-            throw map(e);
-        }
+        });
     }
 
     public GitHubApiClient.Installation test(long installationId) {
-        try {
+        return callProvider(() -> {
             GitHubApiClient.Installation installation = apiClient.getInstallation(
                     bearer(appJwt()), configuration.apiVersion(), installationId);
             validateInstallation(installation);
@@ -51,27 +48,24 @@ public class GitHubAppService {
                     bearer(appJwt()), configuration.apiVersion(), installationId);
             apiClient.listInstallationRepositories(bearer(token.token()), configuration.apiVersion(), 1);
             return installation;
-        } catch (ProviderException e) {
-            throw e;
-        } catch (WebApplicationException e) {
-            throw map(e);
-        }
+        });
     }
 
     /** Exchange the App identity for a short-lived installation access token. */
     public String installationToken(long installationId) {
-        try {
-            return apiClient.createInstallationToken(
-                    bearer(appJwt()), configuration.apiVersion(), installationId).token();
-        } catch (WebApplicationException e) {
-            throw map(e);
-        }
+        return callProvider(() -> apiClient.createInstallationToken(
+                bearer(appJwt()), configuration.apiVersion(), installationId).token());
     }
 
     public GitHubApiClient.Repository getRepository(long installationId, String owner, String repository) {
+        return callProvider(() -> apiClient.getRepository(
+                bearer(installationToken(installationId)), configuration.apiVersion(), owner, repository));
+    }
+
+    /** Runs a provider call, rethrowing domain errors and mapping raw HTTP failures. */
+    private static <T> T callProvider(Supplier<T> action) {
         try {
-            return apiClient.getRepository(
-                    bearer(installationToken(installationId)), configuration.apiVersion(), owner, repository);
+            return action.get();
         } catch (ProviderException e) {
             throw e;
         } catch (WebApplicationException e) {

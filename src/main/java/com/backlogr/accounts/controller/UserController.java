@@ -20,7 +20,6 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -45,8 +44,6 @@ public class UserController extends BaseController {
     @Inject
     WorkspaceCore workspaceCore;
 
-    @Inject
-    JsonWebToken jwt;
 
     @POST
     @Operation(
@@ -83,7 +80,7 @@ public class UserController extends BaseController {
         @APIResponse(responseCode = HttpStatus.NOT_FOUND,    description = HttpStatus.Description.NOT_FOUND)
     })
     public Response getMe() {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         Result<UserResponse> result = userCore.getMe(userId);
         return toResponse(result);
     }

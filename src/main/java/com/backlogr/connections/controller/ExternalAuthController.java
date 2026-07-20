@@ -14,7 +14,6 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.enums.SecuritySchemeType;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
@@ -37,8 +36,6 @@ public class ExternalAuthController extends BaseController {
     @Inject
     ExternalAuthCore externalAuthCore;
 
-    @Inject
-    JsonWebToken jwt;
 
     @GET
     @Path("/{provider}/connect")
@@ -57,7 +54,7 @@ public class ExternalAuthController extends BaseController {
         @Parameter(description = "External provider name (e.g. jira)")
         @PathParam("provider") String provider
     ) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         Result<URI> result = externalAuthCore.buildAuthorizationUrl(userId, provider);
         if (!result.isSuccess()) return toResponse(result);
         return Response.ok(new AuthorizationUrlResponse(result.getValue().toString())).build();

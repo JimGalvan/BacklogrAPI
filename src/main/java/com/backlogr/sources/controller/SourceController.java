@@ -19,7 +19,6 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -42,8 +41,6 @@ public class SourceController extends BaseController {
     @Inject
     SourceCore sourceCore;
 
-    @Inject
-    JsonWebToken jwt;
 
     @POST
     @Operation(
@@ -60,7 +57,7 @@ public class SourceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.UNPROCESSABLE_ENTITY, description = HttpStatus.Description.UNPROCESSABLE_ENTITY)
     })
     public Response addSource(@PathParam("workspaceId") UUID workspaceId, @Valid AddSourceRequest request) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         Result<SourceResponse> result = sourceCore.addSource(userId, workspaceId, request);
         return toResponse(result);
     }
@@ -74,7 +71,7 @@ public class SourceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.NOT_FOUND, description = HttpStatus.Description.NOT_FOUND)
     })
     public Response listSources(@PathParam("workspaceId") UUID workspaceId) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         return toResponse(sourceCore.listSources(userId, workspaceId));
     }
 
@@ -88,7 +85,7 @@ public class SourceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.NOT_FOUND, description = HttpStatus.Description.NOT_FOUND)
     })
     public Response getSource(@PathParam("workspaceId") UUID workspaceId, @PathParam("sourceId") UUID sourceId) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         return toResponse(sourceCore.getSource(userId, workspaceId, sourceId));
     }
 
@@ -101,7 +98,7 @@ public class SourceController extends BaseController {
         @APIResponse(responseCode = HttpStatus.NOT_FOUND,  description = HttpStatus.Description.NOT_FOUND)
     })
     public Response removeSource(@PathParam("workspaceId") UUID workspaceId, @PathParam("sourceId") UUID sourceId) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         Result<Void> result = sourceCore.removeSource(userId, workspaceId, sourceId);
         if (!result.isSuccess()) return toResponse(result);
         return Response.noContent().build();

@@ -19,7 +19,6 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -40,8 +39,6 @@ public class AuthController extends BaseController {
     @Inject
     AuthCore authCore;
 
-    @Inject
-    JsonWebToken jwt;
 
     @POST
     @Path("/register")
@@ -116,7 +113,7 @@ public class AuthController extends BaseController {
         @APIResponse(responseCode = HttpStatus.UNAUTHORIZED, description = HttpStatus.Description.UNAUTHORIZED)
     })
     public Response logout() {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = authenticatedUserId();
         Result<Void> result = authCore.logout(userId);
         if (!result.isSuccess()) return toResponse(result);
         return Response.noContent().build();
