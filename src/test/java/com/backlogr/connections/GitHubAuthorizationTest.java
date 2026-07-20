@@ -158,6 +158,17 @@ class GitHubAuthorizationTest {
                 .body(request)
                 .post("/api/v1/workspaces/" + workspaceId + "/tickets/import")
                 .then().statusCode(409);
+
+        String encodedTicketKey = "backlogr%3Ademo-repository%2342";
+        given().auth().oauth2(token).urlEncodingEnabled(false)
+                .get("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey)
+                .then().statusCode(200)
+                .body("ticketKey", equalTo("backlogr:demo-repository#42"));
+
+        given().auth().oauth2(token).urlEncodingEnabled(false)
+                .get("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey + "/comments")
+                .then().statusCode(200)
+                .body("$", hasSize(0));
     }
     @Test
     void webhookRejectsInvalidSignature() {
