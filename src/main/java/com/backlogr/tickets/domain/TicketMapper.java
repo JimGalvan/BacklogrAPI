@@ -13,6 +13,7 @@ public interface TicketMapper {
     @Mapping(target = "createdAt",  source = "externalCreatedAt")
     @Mapping(target = "importedAt", source = "createdAt")
     @Mapping(target = "description", ignore = true)
+    @Mapping(target = "media", expression = "java(java.util.List.of())")
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "priority", ignore = true)
     @Mapping(target = "assignee", ignore = true)

@@ -206,6 +206,7 @@ class AiCoreTest {
                 Provider.GITHUB,
                 "https://github.com/backlogr/demo/issues/42",
                 RichTextContent.markdown("Generate **insights** from the issue and comments."),
+                List.of(),
                 TicketStatus.TODO,
                 TicketPriority.HIGH,
                 null,
@@ -218,6 +219,7 @@ class AiCoreTest {
                 "reviewer@example.com",
                 "reviewer",
                 RichTextContent.markdown("Keep the MVP `ticket-only`."),
+                List.of(),
                 Instant.parse("2026-07-19T12:10:00Z"),
                 Instant.parse("2026-07-19T12:10:00Z"));
         return new TicketWithComments(ticket, List.of(comment));

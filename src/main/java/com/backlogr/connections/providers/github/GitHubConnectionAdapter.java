@@ -23,6 +23,7 @@ import com.backlogr.connections.repository.ConnectionTargetRepository;
 import com.backlogr.tickets.domain.TicketComment;
 import com.backlogr.tickets.domain.TicketData;
 import com.backlogr.tickets.domain.RichTextContent;
+import com.backlogr.tickets.domain.TicketMediaOrigin;
 import com.backlogr.tickets.domain.TicketStatus;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -128,6 +129,12 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter,
                     externalId,
                     issue.title(),
                     RichTextContent.markdown(issue.body()),
+                    GitHubTicketMediaExtractor.extract(
+                            issue.body(),
+                            TicketMediaOrigin.DESCRIPTION,
+                            null,
+                            issue.user() == null ? null : issue.user().login(),
+                            null),
                     "closed".equalsIgnoreCase(issue.state()) ? TicketStatus.DONE : TicketStatus.TODO,
                     null,
                     assignee,
@@ -154,6 +161,12 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter,
                             null,
                             comment.user() == null ? "Unknown GitHub user" : comment.user().login(),
                             RichTextContent.markdown(comment.body()),
+                            GitHubTicketMediaExtractor.extract(
+                                    comment.body(),
+                                    TicketMediaOrigin.COMMENT,
+                                    Long.toString(comment.id()),
+                                    comment.user() == null ? null : comment.user().login(),
+                                    null),
                             comment.createdAt(),
                             comment.updatedAt()))
                     .toList();

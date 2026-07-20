@@ -27,6 +27,7 @@ class TicketContentFormatterTest {
                 "reviewer@example.com",
                 "reviewer",
                 RichTextContent.adf(document("Keep tickets independent from repositories.")),
+                List.of(),
                 Instant.parse("2026-07-19T12:10:00Z"),
                 Instant.parse("2026-07-19T12:15:00Z"));
 
@@ -53,6 +54,7 @@ class TicketContentFormatterTest {
                 "author@example.com",
                 "author",
                 RichTextContent.markdown(markdown),
+                List.of(),
                 Instant.parse("2026-07-19T13:00:00Z"),
                 Instant.parse("2026-07-19T13:00:00Z"));
 

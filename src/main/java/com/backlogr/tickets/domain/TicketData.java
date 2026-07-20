@@ -9,10 +9,15 @@ public record TicketData(
     String key,
     String title,
     RichTextContent description,
+    List<TicketMedia> media,
     TicketStatus status,
     TicketPriority priority,
     String assignee,
     Integer storyPoints,
     List<String> tags,
     Instant externalCreatedAt
-) {}
+) {
+    public TicketData {
+        media = media == null ? List.of() : List.copyOf(media);
+    }
+}

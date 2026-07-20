@@ -172,8 +172,13 @@ class GitHubAuthorizationTest {
                 .body("status", equalTo("TODO"))
                 .body("assignee", equalTo("octocat"))
                 .body("tags", hasSize(2))
+                .body("media", hasSize(1))
+                .body("media[0].id", equalTo("description-image-1"))
+                .body("media[0].url", equalTo("https://github.com/user-attachments/assets/issue-image"))
+                .body("media[0].origin", equalTo("DESCRIPTION"))
+                .body("media[0].authorName", equalTo("reporter"))
                 .body("description.format", equalTo("MARKDOWN"))
-                .body("description.content", equalTo("### Description\n\nImported from a **GitHub Issue**."));
+                .body("description.content", containsString("Imported from a **GitHub Issue**."));
 
         given().auth().oauth2(token).contentType("application/json")
                 .body(request)
@@ -192,8 +197,14 @@ class GitHubAuthorizationTest {
                 .body("$", hasSize(1))
                 .body("[0].id", equalTo("9001"))
                 .body("[0].authorName", equalTo("reviewer"))
+                .body("[0].media", hasSize(1))
+                .body("[0].media[0].id", equalTo("comment-9001-image-1"))
+                .body("[0].media[0].url", equalTo("https://github.com/user-attachments/assets/comment-image.png"))
+                .body("[0].media[0].mimeType", equalTo("image/png"))
+                .body("[0].media[0].origin", equalTo("COMMENT"))
+                .body("[0].media[0].commentId", equalTo("9001"))
                 .body("[0].body.format", equalTo("MARKDOWN"))
-                .body("[0].body.content", equalTo("> Keep the **Markdown** intact."));
+                .body("[0].body.content", containsString("Keep the **Markdown** intact."));
 
         given().auth().oauth2(token).urlEncodingEnabled(false)
                 .get("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey + "/context/sources")
@@ -262,7 +273,13 @@ class GitHubAuthorizationTest {
                     420L,
                     issueNumber,
                     "Provider-neutral onboarding",
-                    "### Description\n\nImported from a **GitHub Issue**.",
+                    """
+                            ### Description
+
+                            Imported from a **GitHub Issue**.
+
+                            <img width="711" alt="Issue screenshot" src="https://github.com/user-attachments/assets/issue-image" />
+                            """,
                     "open",
                     Instant.parse("2026-07-19T12:00:00Z"),
                     Instant.parse("2026-07-19T12:30:00Z"),
@@ -278,7 +295,11 @@ class GitHubAuthorizationTest {
                 long installationId, String owner, String repository, long issueNumber) {
             return List.of(new GitHubApiClient.IssueComment(
                     9001L,
-                    "> Keep the **Markdown** intact.",
+                    """
+                            > Keep the **Markdown** intact.
+
+                            ![Comment screenshot](https://github.com/user-attachments/assets/comment-image.png)
+                            """,
                     new GitHubApiClient.Account(3L, "reviewer", "User"),
                     Instant.parse("2026-07-19T12:10:00Z"),
                     Instant.parse("2026-07-19T12:15:00Z")));

@@ -170,6 +170,7 @@ public class TicketCore extends BaseCore {
                         comment.authorEmail(),
                         comment.authorName(),
                         comment.body(),
+                        comment.media(),
                         comment.createdAt(),
                         comment.updatedAt()
                 ))

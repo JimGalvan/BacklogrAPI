@@ -77,6 +77,7 @@ public class JiraService implements ProviderService {
             author != null ? author.emailAddress() : null,
             author != null ? author.displayName() : null,
             RichTextContent.adf(comment.body()),
+            List.of(),
             parseCreated(comment.created()),
             parseCreated(comment.updated())
         );
@@ -88,6 +89,7 @@ public class JiraService implements ProviderService {
             issue.key(),
             fields.summary(),
             fields.description() == null ? null : RichTextContent.adf(fields.description()),
+            List.of(),
             mapStatus(fields.status()),
             mapPriority(fields.priority()),
             fields.assignee() != null ? fields.assignee().emailAddress() : null,
