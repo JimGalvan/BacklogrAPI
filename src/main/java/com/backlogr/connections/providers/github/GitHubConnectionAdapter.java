@@ -22,6 +22,7 @@ import com.backlogr.connections.repository.ConnectionRepository;
 import com.backlogr.connections.repository.ConnectionTargetRepository;
 import com.backlogr.tickets.domain.TicketComment;
 import com.backlogr.tickets.domain.TicketData;
+import com.backlogr.tickets.domain.RichTextContent;
 import com.backlogr.tickets.domain.TicketStatus;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -131,7 +132,7 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter,
             return Result.ok(new TicketData(
                     externalId,
                     issue.title(),
-                    toDocument(issue.body()),
+                    RichTextContent.adf(toDocument(issue.body())),
                     "closed".equalsIgnoreCase(issue.state()) ? TicketStatus.DONE : TicketStatus.TODO,
                     null,
                     assignee,
@@ -157,7 +158,7 @@ public class GitHubConnectionAdapter implements AuthorizationProviderAdapter,
                             Long.toString(comment.id()),
                             null,
                             comment.user() == null ? "Unknown GitHub user" : comment.user().login(),
-                            toDocument(comment.body()),
+                            RichTextContent.adf(toDocument(comment.body())),
                             comment.createdAt(),
                             comment.updatedAt()))
                     .toList();

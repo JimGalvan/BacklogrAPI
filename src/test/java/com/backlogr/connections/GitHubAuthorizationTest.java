@@ -172,7 +172,8 @@ class GitHubAuthorizationTest {
                 .body("status", equalTo("TODO"))
                 .body("assignee", equalTo("octocat"))
                 .body("tags", hasSize(2))
-                .body("description.content[0].content[0].text", equalTo("Imported from a GitHub Issue."));
+                .body("description.format", equalTo("ADF"))
+                .body("description.content.content[0].content[0].text", equalTo("Imported from a GitHub Issue."));
 
         given().auth().oauth2(token).contentType("application/json")
                 .body(request)

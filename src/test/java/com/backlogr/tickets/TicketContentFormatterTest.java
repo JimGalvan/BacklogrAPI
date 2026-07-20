@@ -2,6 +2,7 @@ package com.backlogr.tickets;
 
 import com.backlogr.intelligence.domain.SystemPromptConstants;
 import com.backlogr.tickets.common.TicketContentFormatter;
+import com.backlogr.tickets.domain.RichTextContent;
 import com.backlogr.tickets.domain.dto.TicketCommentResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,7 +26,7 @@ class TicketContentFormatterTest {
                 "9001",
                 "reviewer@example.com",
                 "reviewer",
-                document("Keep tickets independent from repositories."),
+                RichTextContent.adf(document("Keep tickets independent from repositories.")),
                 Instant.parse("2026-07-19T12:10:00Z"),
                 Instant.parse("2026-07-19T12:15:00Z"));
 

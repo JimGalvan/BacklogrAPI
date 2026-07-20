@@ -13,6 +13,7 @@ import com.backlogr.tickets.common.TicketContentFormatter;
 import com.backlogr.tickets.core.TicketCore;
 import com.backlogr.tickets.core.TicketContextCore;
 import com.backlogr.tickets.domain.TicketPriority;
+import com.backlogr.tickets.domain.RichTextContent;
 import com.backlogr.tickets.domain.TicketStatus;
 import com.backlogr.tickets.domain.dto.TicketAggregateResponse;
 import com.backlogr.tickets.domain.dto.TicketCommentResponse;
@@ -204,7 +205,7 @@ class AiCoreTest {
                 "Provider-neutral AI",
                 Provider.GITHUB,
                 "https://github.com/backlogr/demo/issues/42",
-                document("Generate insights from the issue and comments."),
+                RichTextContent.adf(document("Generate insights from the issue and comments.")),
                 TicketStatus.TODO,
                 TicketPriority.HIGH,
                 null,
@@ -216,7 +217,7 @@ class AiCoreTest {
                 "9001",
                 "reviewer@example.com",
                 "reviewer",
-                document("Keep the MVP ticket-only."),
+                RichTextContent.adf(document("Keep the MVP ticket-only.")),
                 Instant.parse("2026-07-19T12:10:00Z"),
                 Instant.parse("2026-07-19T12:10:00Z"));
         return new TicketWithComments(ticket, List.of(comment));

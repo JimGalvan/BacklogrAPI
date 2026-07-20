@@ -1,6 +1,6 @@
 package com.backlogr.tickets.domain.dto;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import com.backlogr.tickets.domain.RichTextContent;
 
 import java.time.Instant;
 
@@ -8,7 +8,7 @@ public record TicketCommentResponse(
     String id,
     String authorEmail,
     String authorName,
-    JsonNode body,
+    RichTextContent body,
     Instant createdAt,
     Instant updatedAt
 ) {}

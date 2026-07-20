@@ -1,6 +1,7 @@
 package com.backlogr.tickets.common;
 
 import com.backlogr.tickets.domain.dto.TicketCommentResponse;
+import com.backlogr.tickets.domain.RichTextContent;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.enterprise.context.ApplicationScoped;
 
@@ -52,11 +53,16 @@ public class TicketContentFormatter {
                 .toString();
     }
 
-    /**
-     * Recursively walks the normalized document JSON used for ticket descriptions
-     * and comments, returning visible plain text while preserving block breaks.
-     */
-    public String extractText(JsonNode node) {
+    /** Returns prompt text from rich content without requiring provider metadata. */
+    public String extractText(RichTextContent richText) {
+        if (richText == null || richText.content() == null || richText.content().isNull()) return "";
+        return switch (richText.format()) {
+            case ADF -> extractNodeText(richText.content());
+            case MARKDOWN, HTML, PLAIN_TEXT -> richText.content().asText("");
+        };
+    }
+
+    private String extractNodeText(JsonNode node) {
         if (node == null || node.isNull()) return "";
 
         String type = node.path("type").asText("");
@@ -72,7 +78,7 @@ public class TicketContentFormatter {
 
         StringBuilder builder = new StringBuilder();
         content.forEach(child -> {
-            String childText = extractText(child);
+            String childText = extractNodeText(child);
             if (!childText.isBlank()) builder.append(childText);
         });
 

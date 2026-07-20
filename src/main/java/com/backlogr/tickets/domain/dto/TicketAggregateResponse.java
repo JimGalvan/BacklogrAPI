@@ -1,9 +1,9 @@
 package com.backlogr.tickets.domain.dto;
 
 import com.backlogr.connections.domain.Provider;
+import com.backlogr.tickets.domain.RichTextContent;
 import com.backlogr.tickets.domain.TicketPriority;
 import com.backlogr.tickets.domain.TicketStatus;
-import com.fasterxml.jackson.databind.JsonNode;
 
 import java.time.Instant;
 import java.util.List;
@@ -18,7 +18,7 @@ public record TicketAggregateResponse(
     String title,
     Provider provider,
     String externalUrl,
-    JsonNode description,
+    RichTextContent description,
     TicketStatus status,
     TicketPriority priority,
     String assignee,

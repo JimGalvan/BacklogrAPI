@@ -3,6 +3,7 @@ package com.backlogr.tickets.providers.jira;
 import com.backlogr.connections.domain.Provider;
 import com.backlogr.connections.providers.jira.JiraOAuthService;
 import com.backlogr.tickets.domain.TicketPriority;
+import com.backlogr.tickets.domain.RichTextContent;
 import com.backlogr.tickets.domain.TicketStatus;
 import com.backlogr.connections.domain.AuthTokens;
 import com.backlogr.tickets.providers.ProviderService;
@@ -75,7 +76,7 @@ public class JiraService implements ProviderService {
             comment.id(),
             author != null ? author.emailAddress() : null,
             author != null ? author.displayName() : null,
-            comment.body(),
+            RichTextContent.adf(comment.body()),
             parseCreated(comment.created()),
             parseCreated(comment.updated())
         );
@@ -86,7 +87,7 @@ public class JiraService implements ProviderService {
         return new TicketData(
             issue.key(),
             fields.summary(),
-            fields.description(),
+            fields.description() == null ? null : RichTextContent.adf(fields.description()),
             mapStatus(fields.status()),
             mapPriority(fields.priority()),
             fields.assignee() != null ? fields.assignee().emailAddress() : null,
