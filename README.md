@@ -16,6 +16,9 @@ This service, Quarkus (:8080)
         └── Code intelligence service (:8000) — code context for prompts
 ```
 
+Running all three services together for the first time? Start with
+[docs/SETUP.md](docs/SETUP.md), which covers the accounts to create and the start order.
+
 When a ticket analysis runs, this service loads the ticket and its comments, asks the
 code-intelligence service for relevant code excerpts, and sends the combined context to
 the model. If the code-intelligence service is unreachable the analysis still runs, just
