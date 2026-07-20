@@ -89,6 +89,22 @@ public class SourceController extends BaseController {
         return toResponse(sourceCore.getSource(userId, workspaceId, sourceId));
     }
 
+    @POST
+    @Path("/{sourceId}/reindex")
+    @Operation(summary = "Reindex a repository source")
+    @APIResponses({
+        @APIResponse(responseCode = HttpStatus.OK, description = HttpStatus.Description.OK,
+            content = @Content(schema = @Schema(implementation = SourceResponse.class))),
+        @APIResponse(responseCode = HttpStatus.BAD_REQUEST, description = HttpStatus.Description.BAD_REQUEST),
+        @APIResponse(responseCode = HttpStatus.FORBIDDEN, description = HttpStatus.Description.FORBIDDEN),
+        @APIResponse(responseCode = HttpStatus.NOT_FOUND, description = HttpStatus.Description.NOT_FOUND)
+    })
+    public Response reindexSource(
+            @PathParam("workspaceId") UUID workspaceId,
+            @PathParam("sourceId") UUID sourceId) {
+        return toResponse(sourceCore.reindexSource(authenticatedUserId(), workspaceId, sourceId));
+    }
+
     @DELETE
     @Path("/{sourceId}")
     @Operation(summary = "Remove a source from a workspace")

@@ -7,6 +7,12 @@ import java.util.UUID;
 public final class CodeIntelligenceContracts {
     private CodeIntelligenceContracts() {}
 
+    public enum IndexStatus {
+        INDEXING,
+        READY,
+        FAILED
+    }
+
     public record SourceLocator(
             String externalSourceId,
             String organization,
@@ -31,7 +37,7 @@ public final class CodeIntelligenceContracts {
             UUID requestId,
             UUID workspaceId,
             UUID sourceId,
-            String status,
+            IndexStatus status,
             String revision) {}
 
     public record RetrievalRequest(

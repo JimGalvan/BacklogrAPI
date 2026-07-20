@@ -53,8 +53,13 @@ public class GitHubAppService {
 
     /** Exchange the App identity for a short-lived installation access token. */
     public String installationToken(long installationId) {
+        return installationCredential(installationId).token();
+    }
+
+    /** Exchange the App identity for a short-lived installation credential and its expiry. */
+    public GitHubApiClient.InstallationTokenResponse installationCredential(long installationId) {
         return callProvider(() -> apiClient.createInstallationToken(
-                bearer(appJwt()), configuration.apiVersion(), installationId).token());
+                bearer(appJwt()), configuration.apiVersion(), installationId));
     }
 
     public GitHubApiClient.Repository getRepository(long installationId, String owner, String repository) {

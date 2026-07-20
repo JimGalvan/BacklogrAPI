@@ -37,11 +37,15 @@ class CodeIntelligenceGatewayTest {
         assertSame(request, client.indexRequest);
         assertEquals(requestId, response.jobId());
         assertEquals(sourceId, response.sourceId());
+
+        gateway.getIndexStatus(requestId);
+        assertEquals(requestId, client.statusJobId);
     }
 
     private static final class RecordingClient implements CodeIntelligenceClient {
         String authorization;
         CodeIntelligenceContracts.IndexRequest indexRequest;
+        UUID statusJobId;
 
         @Override
         public CodeIntelligenceContracts.IndexResponse index(
@@ -50,7 +54,17 @@ class CodeIntelligenceGatewayTest {
             this.indexRequest = request;
             return new CodeIntelligenceContracts.IndexResponse(
                     request.requestId(), request.requestId(), request.workspaceId(),
-                    request.sourceId(), "QUEUED", request.revision());
+                    request.sourceId(), CodeIntelligenceContracts.IndexStatus.INDEXING, request.revision());
+        }
+
+        @Override
+        public CodeIntelligenceContracts.IndexResponse getIndexStatus(
+                String authorization, UUID jobId) {
+            this.authorization = authorization;
+            this.statusJobId = jobId;
+            return new CodeIntelligenceContracts.IndexResponse(
+                    jobId, jobId, UUID.randomUUID(), UUID.randomUUID(),
+                    CodeIntelligenceContracts.IndexStatus.READY, "abc123");
         }
 
         @Override

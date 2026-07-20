@@ -102,20 +102,20 @@ The credential is request-scoped and must be redacted from logs, excluded from j
   "jobId": "uuid",
   "workspaceId": "uuid",
   "sourceId": "uuid",
-  "status": "QUEUED",
+  "status": "INDEXING",
   "revision": "commit sha"
 }
 ```
 
 Allowed lifecycle states:
 
-- `QUEUED`
-- `PROFILING`
 - `INDEXING`
-- `INDEXED`
+- `READY`
 - `FAILED`
-- `STALE`
-- `DELETING`
+
+These values are the shared Java/Python internal contract. Quarkus maps them to the
+public Source lifecycle (`PROFILING`, `PROFILED`, or `FAILED`) rather than exposing
+provider-service implementation states directly.
 
 ### 5.3 Relevant-code retrieval
 

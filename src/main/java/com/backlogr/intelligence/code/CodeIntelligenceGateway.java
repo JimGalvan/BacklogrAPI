@@ -19,6 +19,10 @@ public class CodeIntelligenceGateway {
         return client.index(authorization(), request);
     }
 
+    public CodeIntelligenceContracts.IndexResponse getIndexStatus(java.util.UUID jobId) {
+        return client.getIndexStatus(authorization(), jobId);
+    }
+
     public CodeIntelligenceContracts.RetrievalResponse retrieve(CodeIntelligenceContracts.RetrievalRequest request) {
         return client.retrieve(authorization(), request);
     }

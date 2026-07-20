@@ -19,5 +19,7 @@ public record SourceResponse(
     String remoteUrl,
     String webUrl,
     SourceStatus status,
+    UUID indexJobId,
+    String indexedRevision,
     Instant addedAt
 ) {}

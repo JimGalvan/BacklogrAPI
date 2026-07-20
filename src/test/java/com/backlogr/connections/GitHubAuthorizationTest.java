@@ -5,6 +5,8 @@ import com.backlogr.connections.domain.Provider;
 import com.backlogr.connections.domain.ProviderPolicy;
 import com.backlogr.connections.providers.github.GitHubApiClient;
 import com.backlogr.connections.providers.github.GitHubAppService;
+import com.backlogr.intelligence.code.CodeIntelligenceContracts;
+import com.backlogr.intelligence.code.CodeIntelligenceGateway;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.response.Response;
@@ -18,6 +20,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.allOf;
@@ -25,6 +28,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -32,9 +36,13 @@ import static org.junit.jupiter.api.Assertions.fail;
 @QuarkusTest
 class GitHubAuthorizationTest {
 
+    private static final StubCodeIntelligenceGateway CODE_INTELLIGENCE =
+            new StubCodeIntelligenceGateway();
+
     @BeforeAll
     static void stubGitHubAuthorization() {
         QuarkusMock.installMockForType(new StubGitHubAppService(), GitHubAppService.class);
+        QuarkusMock.installMockForType(CODE_INTELLIGENCE, CodeIntelligenceGateway.class);
     }
 
     @Test
@@ -111,14 +119,19 @@ class GitHubAuthorizationTest {
                 .then().statusCode(201)
                 .body("provider", equalTo("GITHUB"))
                 .body("sourceType", equalTo("REPOSITORY"))
-                .body("status", equalTo("CONNECTED"));
+                .body("status", equalTo("PROFILING"))
+                .body("indexJobId", notNullValue());
+
+        assertEquals("GITHUB", CODE_INTELLIGENCE.lastRequest.provider());
+        assertEquals("REPOSITORY", CODE_INTELLIGENCE.lastRequest.sourceType());
+        assertEquals("temporary-installation-token", CODE_INTELLIGENCE.lastRequest.credential().value());
 
         given().auth().oauth2(token)
                 .get("/api/v1/onboarding")
                 .then().statusCode(200)
                 .body("suggestedStep", equalTo("TICKET"))
                 .body("source.displayName", equalTo("demo-repository"))
-                .body("source.status", equalTo("CONNECTED"));
+                .body("source.status", equalTo("PROFILING"));
     }
 
     @Test
@@ -246,6 +259,33 @@ class GitHubAuthorizationTest {
                     "https://github.com/" + owner + "/" + repository + ".git",
                     "https://github.com/" + owner + "/" + repository
             );
+        }
+
+        @Override
+        public GitHubApiClient.InstallationTokenResponse installationCredential(long installationId) {
+            return new GitHubApiClient.InstallationTokenResponse(
+                    "temporary-installation-token",
+                    Instant.parse("2026-07-19T13:00:00Z"),
+                    Map.of("contents", "read"));
+        }
+    }
+
+    private static final class StubCodeIntelligenceGateway extends CodeIntelligenceGateway {
+        CodeIntelligenceContracts.IndexRequest lastRequest;
+
+        @Override
+        public CodeIntelligenceContracts.IndexResponse index(CodeIntelligenceContracts.IndexRequest request) {
+            lastRequest = request;
+            return new CodeIntelligenceContracts.IndexResponse(
+                    request.requestId(), request.requestId(), request.workspaceId(),
+                    request.sourceId(), CodeIntelligenceContracts.IndexStatus.INDEXING, request.revision());
+        }
+
+        @Override
+        public CodeIntelligenceContracts.IndexResponse getIndexStatus(UUID jobId) {
+            return new CodeIntelligenceContracts.IndexResponse(
+                    jobId, jobId, lastRequest.workspaceId(), lastRequest.sourceId(),
+                    CodeIntelligenceContracts.IndexStatus.READY, "resolved-commit-sha");
         }
     }
 }

@@ -5,6 +5,7 @@ import com.backlogr.connections.domain.Provider;
 import com.backlogr.connections.domain.ProviderResourceType;
 import com.backlogr.sources.domain.SourceMetadata;
 import com.backlogr.sources.domain.SourceLocator;
+import com.backlogr.sources.domain.SourceAccessCredential;
 
 import java.net.URI;
 
@@ -38,4 +39,7 @@ public interface SourceProviderService {
      * @throws jakarta.ws.rs.WebApplicationException if the provider rejects the request
      */
     SourceMetadata fetchMetadata(SourceLocator sourceLocator, Connection connection);
+
+    /** Resolve a short-lived or delegated credential for internal source processing. */
+    SourceAccessCredential resolveAccessCredential(Connection connection);
 }

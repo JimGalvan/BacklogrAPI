@@ -5,6 +5,7 @@ import com.backlogr.connections.domain.Provider;
 import com.backlogr.connections.domain.ProviderResourceType;
 import com.backlogr.sources.domain.SourceMetadata;
 import com.backlogr.sources.domain.SourceLocator;
+import com.backlogr.sources.domain.SourceAccessCredential;
 import com.backlogr.sources.providers.SourceProviderService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -81,6 +82,14 @@ public class AzureSourceProviderService implements SourceProviderService {
             response.remoteUrl(),
             response.webUrl()
         );
+    }
+
+    @Override
+    public SourceAccessCredential resolveAccessCredential(Connection connection) {
+        if (connection.accessCredential == null || connection.accessCredential.isBlank()) {
+            throw new IllegalStateException("The Azure DevOps connection has no access credential.");
+        }
+        return new SourceAccessCredential("BEARER", connection.accessCredential, connection.credentialExpiry);
     }
 
     private static String basicAuth(String credential) {

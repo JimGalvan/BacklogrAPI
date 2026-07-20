@@ -9,6 +9,10 @@ import com.backlogr.sources.domain.SourceMapper;
 import com.backlogr.sources.domain.Source;
 import com.backlogr.connections.domain.Connection;
 import com.backlogr.connections.domain.Provider;
+import com.backlogr.connections.domain.ProviderResourceType;
+import com.backlogr.intelligence.code.CodeIntelligenceContracts;
+import com.backlogr.intelligence.code.CodeIntelligenceGateway;
+import com.backlogr.sources.domain.SourceAccessCredential;
 import com.backlogr.sources.domain.SourceStatus;
 import com.backlogr.sources.domain.SourceMetadata;
 import com.backlogr.sources.domain.SourceLocator;
@@ -20,6 +24,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.WebApplicationException;
+import org.jboss.logging.Logger;
 
 import java.net.URI;
 import java.util.List;
@@ -27,6 +32,8 @@ import java.util.UUID;
 
 @ApplicationScoped
 public class SourceCore extends BaseCore {
+
+    private static final Logger LOG = Logger.getLogger(SourceCore.class);
 
     @Inject
     SourceProviderResolver sourceProviderResolver;
@@ -42,6 +49,9 @@ public class SourceCore extends BaseCore {
 
     @Inject
     SourceMapper sourceMapper;
+
+    @Inject
+    CodeIntelligenceGateway codeIntelligenceGateway;
 
     @Transactional
     public Result<SourceResponse> addSource(UUID userId, UUID workspaceId, AddSourceRequest request) {
@@ -117,28 +127,67 @@ public class SourceCore extends BaseCore {
 
         sourceRepository.persist(source);
         sourceRepository.flush();
+        if (source.sourceType == ProviderResourceType.REPOSITORY) {
+            queueIndex(source, connection, sourceProvider);
+        }
         return Result.created(sourceMapper.toResponse(source));
     }
 
+    @Transactional
     public Result<List<SourceResponse>> listSources(UUID userId, UUID workspaceId) {
         Result<Void> membership = requireWorkspaceMember(userId, workspaceId);
         if (!membership.isSuccess()) {
             return membership.asError();
         }
-        List<SourceResponse> sources =
-                sourceMapper.toResponseList(sourceRepository.findByWorkspaceId(workspaceId));
+        List<Source> storedSources = sourceRepository.findByWorkspaceId(workspaceId);
+        storedSources.forEach(this::refreshIndexStatus);
+        List<SourceResponse> sources = sourceMapper.toResponseList(storedSources);
         return Result.ok(sources);
     }
 
+    @Transactional
     public Result<SourceResponse> getSource(UUID userId, UUID workspaceId, UUID sourceId) {
         Result<Void> membership = requireWorkspaceMember(userId, workspaceId);
         if (!membership.isSuccess()) {
             return membership.asError();
         }
         return sourceRepository.findByIdAndWorkspaceId(sourceId, workspaceId)
-                .map(sourceMapper::toResponse)
+                .map(source -> {
+                    refreshIndexStatus(source);
+                    return sourceMapper.toResponse(source);
+                })
                 .map(Result::ok)
                 .orElseGet(() -> Result.notFound("Source not found."));
+    }
+
+    @Transactional
+    public Result<SourceResponse> reindexSource(UUID userId, UUID workspaceId, UUID sourceId) {
+        Result<Void> membership = requireWorkspaceMember(userId, workspaceId);
+        if (!membership.isSuccess()) {
+            return membership.asError();
+        }
+        Source source = sourceRepository.findByIdAndWorkspaceId(sourceId, workspaceId).orElse(null);
+        if (source == null) {
+            return Result.notFound("Source not found.");
+        }
+        if (source.sourceType != ProviderResourceType.REPOSITORY) {
+            return Result.badRequest("This source type does not support repository indexing.");
+        }
+        UUID connectionOwner = source.addedBy != null ? source.addedBy : userId;
+        Connection connection = connectionRepository
+                .findByUserIdAndProvider(connectionOwner, source.provider)
+                .orElse(null);
+        if (connection == null) {
+            return Result.badRequest("Reconnect " + source.provider + " before indexing this source.");
+        }
+        SourceProviderService sourceProvider = sourceProviderResolver
+                .findByProvider(source.provider)
+                .orElse(null);
+        if (sourceProvider == null) {
+            return Result.badRequest("The source provider is not available.");
+        }
+        queueIndex(source, connection, sourceProvider);
+        return Result.ok(sourceMapper.toResponse(source));
     }
 
     @Transactional
@@ -153,5 +202,97 @@ public class SourceCore extends BaseCore {
         }
         sourceRepository.delete(source);
         return Result.ok(null);
+    }
+
+    private void queueIndex(Source source, Connection connection, SourceProviderService sourceProvider) {
+        markProfiling(source);
+        SourceAccessCredential credential = null;
+        try {
+            credential = sourceProvider.resolveAccessCredential(connection);
+            applyIndexResponse(source, codeIntelligenceGateway.index(toIndexRequest(source, credential)));
+        } catch (Exception exception) {
+            source.status = SourceStatus.FAILED;
+            LOG.warnf(
+                    "Could not queue code indexing for workspace=%s source=%s provider=%s job=%s: %s",
+                    source.workspaceId,
+                    source.id,
+                    source.provider,
+                    source.indexJobId,
+                    safeFailureReason(exception, credential));
+        }
+    }
+
+    private void refreshIndexStatus(Source source) {
+        if (source.status != SourceStatus.PROFILING || source.indexJobId == null) {
+            return;
+        }
+        try {
+            applyIndexResponse(source, codeIntelligenceGateway.getIndexStatus(source.indexJobId));
+        } catch (Exception exception) {
+            LOG.debugf(
+                    "Could not refresh code-index status for workspace=%s source=%s job=%s: %s",
+                    source.workspaceId,
+                    source.id,
+                    source.indexJobId,
+                    safeFailureReason(exception, null));
+        }
+    }
+
+    /**
+     * Index lifecycle: CONNECTED → PROFILING → PROFILED | FAILED.
+     * {@link #markProfiling} starts a cycle; this method settles it from a
+     * code-intelligence response (or keeps PROFILING while the job is running).
+     */
+    private static void applyIndexResponse(
+            Source source, CodeIntelligenceContracts.IndexResponse response) {
+        if (response.jobId() != null) {
+            source.indexJobId = response.jobId();
+        }
+        switch (response.status()) {
+            case READY -> {
+                source.status = SourceStatus.PROFILED;
+                source.indexedRevision = response.revision();
+            }
+            case FAILED -> source.status = SourceStatus.FAILED;
+            default -> source.status = SourceStatus.PROFILING;
+        }
+    }
+
+    /** Begins a new index cycle: fresh job id, no indexed revision yet. */
+    private static void markProfiling(Source source) {
+        source.status = SourceStatus.PROFILING;
+        source.indexJobId = UUID.randomUUID();
+        source.indexedRevision = null;
+    }
+
+    private static CodeIntelligenceContracts.IndexRequest toIndexRequest(
+            Source source, SourceAccessCredential credential) {
+        return new CodeIntelligenceContracts.IndexRequest(
+                source.indexJobId,
+                source.workspaceId,
+                source.id,
+                source.provider.name(),
+                source.sourceType.name(),
+                new CodeIntelligenceContracts.SourceLocator(
+                        source.externalSourceId,
+                        source.organization,
+                        source.projectReference,
+                        source.name,
+                        source.defaultBranch),
+                source.defaultBranch,
+                new CodeIntelligenceContracts.Credential(
+                        credential.scheme(), credential.value(), credential.expiresAt()));
+    }
+
+    private static String safeFailureReason(
+            Exception exception, SourceAccessCredential credential) {
+        String message = exception.getMessage();
+        if (message == null || message.isBlank()) {
+            return exception.getClass().getSimpleName();
+        }
+        if (credential != null && credential.value() != null && !credential.value().isBlank()) {
+            message = message.replace(credential.value(), "[redacted]");
+        }
+        return exception.getClass().getSimpleName() + ": " + message;
     }
 }

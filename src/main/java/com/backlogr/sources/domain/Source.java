@@ -67,4 +67,10 @@ public class Source extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     public SourceStatus status;
+
+    @Column(name = "index_job_id")
+    public UUID indexJobId;
+
+    @Column(name = "indexed_revision")
+    public String indexedRevision;
 }

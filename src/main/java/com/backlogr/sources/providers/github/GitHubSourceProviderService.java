@@ -9,6 +9,7 @@ import com.backlogr.connections.providers.github.GitHubAppService;
 import com.backlogr.connections.repository.ConnectionTargetRepository;
 import com.backlogr.sources.domain.SourceMetadata;
 import com.backlogr.sources.domain.SourceLocator;
+import com.backlogr.sources.domain.SourceAccessCredential;
 import com.backlogr.sources.providers.SourceProviderService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -62,10 +63,7 @@ public class GitHubSourceProviderService implements SourceProviderService {
 
     @Override
     public SourceMetadata fetchMetadata(SourceLocator sourceLocator, Connection connection) {
-        ConnectionTarget target = targetRepository.findActiveByConnectionId(connection.id).orElse(null);
-        if (target == null) {
-            throw new WebApplicationException("The GitHub connection has no active installation.", 401);
-        }
+        ConnectionTarget target = activeTarget(connection);
         try {
             GitHubApiClient.Repository repository = gitHub.getRepository(
                     Long.parseLong(target.externalTargetId),
@@ -80,6 +78,22 @@ public class GitHubSourceProviderService implements SourceProviderService {
         } catch (GitHubAppService.ProviderException e) {
             throw new WebApplicationException(e.getMessage(), e.status());
         }
+    }
+
+    @Override
+    public SourceAccessCredential resolveAccessCredential(Connection connection) {
+        ConnectionTarget target = activeTarget(connection);
+        GitHubApiClient.InstallationTokenResponse credential =
+                gitHub.installationCredential(Long.parseLong(target.externalTargetId));
+        return new SourceAccessCredential("BEARER", credential.token(), credential.expiresAt());
+    }
+
+    private ConnectionTarget activeTarget(Connection connection) {
+        ConnectionTarget target = targetRepository.findActiveByConnectionId(connection.id).orElse(null);
+        if (target == null) {
+            throw new WebApplicationException("The GitHub connection has no active installation.", 401);
+        }
+        return target;
     }
 
     private static String decode(String value) {
