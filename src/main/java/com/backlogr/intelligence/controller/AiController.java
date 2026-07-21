@@ -2,6 +2,7 @@ package com.backlogr.intelligence.controller;
 
 import com.backlogr.common.BaseController;
 import com.backlogr.intelligence.core.AiCore;
+import com.backlogr.intelligence.domain.dto.RefinementFindingsResponse;
 import io.quarkus.security.Authenticated;
 import io.smallrye.common.annotation.Blocking;
 import io.smallrye.mutiny.Multi;
@@ -37,18 +38,17 @@ public class AiController extends BaseController {
 
     @GET
     @Path("/tickets/{ticketKey}/refinement")
-    @Produces(MediaType.SERVER_SENT_EVENTS)
     @Blocking
     @Operation(
-            summary     = "Run a refinement analysis for a ticket",
-            description = "Streams a readiness assessment covering clarity, acceptance criteria, scope, dependencies, and edge cases. Tokens are emitted as Server-Sent Events."
+            summary     = "Generate refinement findings for a ticket",
+            description = "Returns up to five evidence-backed decisions using the ticket and its explicitly selected source context."
     )
     @APIResponses({
             @APIResponse(responseCode = OK,        description = Description.OK),
             @APIResponse(responseCode = FORBIDDEN,  description = Description.FORBIDDEN),
             @APIResponse(responseCode = NOT_FOUND,  description = Description.NOT_FOUND)
     })
-    public Multi<String> runRefinementAnalysis(
+    public RefinementFindingsResponse runRefinementAnalysis(
             @PathParam("workspaceId") UUID workspaceId,
             @PathParam("ticketKey")   String ticketKey) {
         UUID userId = authenticatedUserId();

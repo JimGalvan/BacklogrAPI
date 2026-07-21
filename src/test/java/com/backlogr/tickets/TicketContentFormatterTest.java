@@ -114,10 +114,10 @@ class TicketContentFormatterTest {
         assertFalse(prompts.contains("Django"));
         assertFalse(prompts.contains("APPLICATION CONTEXT"));
         assertTrue(SystemPromptConstants.TLDR.contains("data-comment-id"));
-        assertTrue(SystemPromptConstants.REFINEMENT_ANALYSIS.contains("SUMMARY:"));
-        assertTrue(SystemPromptConstants.REFINEMENT_REVIEWER.contains("refinementAnalysis"));
-        assertTrue(SystemPromptConstants.REFINEMENT_REVIEWER.contains("plain-text list"));
-        assertFalse(SystemPromptConstants.REFINEMENT_REVIEWER.contains("analysis in JSON format"));
+        assertTrue(SystemPromptConstants.REFINEMENT_ANALYSIS.contains("NO_SIGNIFICANT_GAPS"));
+        assertTrue(SystemPromptConstants.REFINEMENT_REVIEWER.contains("decisionNeeded"));
+        assertTrue(SystemPromptConstants.REFINEMENT_REVIEWER.contains("SOURCE_FILE"));
+        assertTrue(SystemPromptConstants.REFINEMENT_REVIEWER.contains("exact commentId"));
     }
 
     private JsonNode document(String text) throws Exception {

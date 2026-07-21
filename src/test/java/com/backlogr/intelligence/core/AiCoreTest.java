@@ -7,6 +7,7 @@ import com.backlogr.intelligence.code.CodeIntelligenceGateway;
 import com.backlogr.intelligence.domain.AiContentPart;
 import com.backlogr.intelligence.domain.AiModelProvider;
 import com.backlogr.intelligence.domain.Prompt;
+import com.backlogr.intelligence.domain.dto.RefinementFindingsResponse;
 import com.backlogr.intelligence.observability.AiTelemetry;
 import com.backlogr.intelligence.providers.AiService;
 import com.backlogr.intelligence.providers.AiServiceFactory;
@@ -25,6 +26,7 @@ import com.backlogr.tickets.domain.dto.TicketWithComments;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import jakarta.ws.rs.WebApplicationException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -52,9 +54,10 @@ class AiCoreTest {
         assertEquals(List.of("model-output"),
                 core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY)
                         .collect().asList().await().indefinitely());
-        assertEquals(List.of("model-output"),
-                core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY)
-                        .collect().asList().await().indefinitely());
+        RefinementFindingsResponse findings =
+                core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY);
+        assertEquals(RefinementFindingsResponse.Grounding.TICKET, findings.grounding());
+        assertEquals(1, findings.findings().size());
 
         String tldrContext = userMessage(aiService.streamedPrompts.get(0));
         assertTrue(tldrContext.contains("Provider-neutral AI"));
@@ -65,10 +68,10 @@ class AiCoreTest {
         assertFalse(tldrContext.contains("Provider: GITHUB"));
         assertFalse(tldrContext.contains(TICKET_KEY));
 
-        assertEquals(1, aiService.askedPrompts.size());
-        String reviewerContext = userMessage(aiService.streamedPrompts.get(1));
+        assertEquals(2, aiService.askedPrompts.size());
+        String reviewerContext = userMessage(aiService.askedPrompts.get(1));
         assertTrue(reviewerContext.contains("First-pass findings to review"));
-        assertTrue(reviewerContext.contains("SUMMARY: Ready for review"));
+        assertTrue(reviewerContext.contains("Candidate: unresolved acceptance behavior"));
     }
 
     @Test
@@ -131,10 +134,14 @@ class AiCoreTest {
                 retrieval);
 
         core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
-        core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+        RefinementFindingsResponse findings =
+                core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY);
 
         assertEquals(2, coreGateway(core).requests.size());
-        for (Prompt prompt : aiService.streamedPrompts) {
+        assertEquals(RefinementFindingsResponse.Grounding.TICKET_AND_CODE, findings.grounding());
+        List<Prompt> prompts = new ArrayList<>(aiService.streamedPrompts);
+        prompts.addAll(aiService.askedPrompts);
+        for (Prompt prompt : prompts) {
             String context = userMessage(prompt);
             assertTrue(context.contains("Selected source context"));
             assertTrue(context.contains("Manage ticket context"));
@@ -189,12 +196,12 @@ class AiCoreTest {
         AiCore core = core(Result.ok(githubIssue(descriptionMedia, commentMedia)), Optional.of(aiService));
 
         core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
-        core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+        core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY);
 
         List<Prompt> prompts = List.of(
                 aiService.streamedPrompts.get(0),
                 aiService.askedPrompts.getFirst(),
-                aiService.streamedPrompts.get(1));
+                aiService.askedPrompts.get(1));
         for (Prompt prompt : prompts) {
             List<AiContentPart.Image> images = userImages(prompt);
             assertEquals(5, images.size());
@@ -229,6 +236,7 @@ class AiCoreTest {
         core.codeIntelligenceGateway = new StubCodeIntelligenceGateway(retrieval);
         core.aiServiceFactory = new StubAiServiceFactory(aiService);
         core.aiTelemetry = new AiTelemetry();
+        core.refinementFindingsParser = new RefinementFindingsParser(new ObjectMapper());
         core.aiModelProvider = AiModelProvider.GEMINI;
         return core;
     }
@@ -390,7 +398,30 @@ class AiCoreTest {
         @Override
         public Uni<String> ask(Prompt prompt) {
             askedPrompts.add(prompt);
-            return Uni.createFrom().item("SUMMARY: Ready for review");
+            if (askedPrompts.size() == 1) {
+                return Uni.createFrom().item("Candidate: unresolved acceptance behavior");
+            }
+            return Uni.createFrom().item("""
+                    {
+                      "summary": "One refinement decision needs attention.",
+                      "findings": [{
+                        "category": "MISSING_ACCEPTANCE_CRITERION",
+                        "title": "Acceptance behavior is unclear",
+                        "problem": "The completion behavior is not testable.",
+                        "evidence": [{
+                          "type": "TICKET_DESCRIPTION",
+                          "label": "Ticket description",
+                          "excerpt": "Generate insights from the issue and comments."
+                        }],
+                        "decisionNeeded": "Define the observable completion behavior.",
+                        "recommendedChange": {
+                          "type": "CLARIFYING_QUESTION",
+                          "text": "What observable result confirms completion?"
+                        },
+                        "verificationRule": "The ticket contains a testable expected result."
+                      }]
+                    }
+                    """);
         }
 
         @Override

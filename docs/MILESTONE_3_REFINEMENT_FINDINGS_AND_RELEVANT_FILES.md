@@ -1,6 +1,6 @@
 # Milestone 3: Refinement Findings and Relevant Files
 
-> Status: in progress — Feature 1 implemented, awaiting review
+> Status: in progress — Features 1 and 2 implemented; integration review pending
 >
 > Target: demo MVP
 >
@@ -170,17 +170,26 @@ Categories organize evidence; they must not force the model to produce one findi
       "title": "Existing survey data behavior is undefined",
       "problem": "The ticket removes Surveys without specifying what happens to existing records.",
       "evidence": [
-        {
-          "type": "TICKET_DESCRIPTION",
-          "label": "Ticket description",
-          "excerpt": "Remove Surveys."
-        },
-        {
-          "type": "SOURCE_FILE",
-          "sourceId": "uuid",
-          "path": "src/models/Survey.cs",
-          "excerpt": "public class Survey"
-        }
+                {
+                  "type": "TICKET_DESCRIPTION",
+                  "label": "Ticket description",
+                  "excerpt": "Remove Surveys.",
+                  "commentId": null,
+                  "imageNumber": null,
+                  "sourceId": null,
+                  "sourceName": null,
+                  "path": null
+                },
+                {
+                  "type": "SOURCE_FILE",
+                  "label": "Survey model",
+                  "excerpt": "public class Survey",
+                  "commentId": null,
+                  "imageNumber": null,
+                  "sourceId": "uuid",
+                  "sourceName": "survey-api",
+                  "path": "src/models/Survey.cs"
+                }
       ],
       "decisionNeeded": "Should existing records be retained, hidden, or deleted?",
       "recommendedChange": {
@@ -205,6 +214,14 @@ Allowed recommended-change types:
 
 - `CLARIFYING_QUESTION` when the intended behavior is unresolved;
 - `ACCEPTANCE_CRITERION` only when supplied evidence already establishes the intended behavior.
+
+The server assigns `RF-01` style IDs, overrides grounding from the actual retrieval result, enriches
+source evidence with the selected source ID, and discards evidence references it cannot validate.
+The existing refinement route returns the completed JSON response instead of an SSE token stream:
+
+```http
+GET /api/v1/workspaces/{workspaceId}/ai/tickets/{ticketKey}/refinement
+```
 
 ### 4.4 AI behavior
 
@@ -292,7 +309,7 @@ Because the project has no production users, no compatibility endpoint or data m
 
 **Review gate:** confirm no Test Cases route, tab, prompt, parser, model, or dead component remains.
 
-### Phase 4: Refinement Findings backend
+### Phase 4: Refinement Findings backend (implemented; awaiting review)
 
 - Define the atomic findings contract.
 - Replace the existing refinement prompts and parser shape.
@@ -302,7 +319,7 @@ Because the project has no production users, no compatibility endpoint or data m
 
 **Review gate:** inspect raw findings for ticket-only and ticket-plus-code examples before building cards.
 
-### Phase 5: Refinement Findings frontend
+### Phase 5: Refinement Findings frontend (implemented; awaiting review)
 
 - Rename the tab.
 - Replace grouped sections with finding cards.

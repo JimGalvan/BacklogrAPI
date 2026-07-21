@@ -51,6 +51,10 @@ public class AiTelemetry {
             logOutcome(aiService, "failure", failureCategory(exception));
         }
 
+        public void recordSuccess(AiService aiService) {
+            logOutcome(aiService, "success", null);
+        }
+
         private void logOutcome(AiService aiService, String outcome, String failureCategory) {
             String provider = aiService == null ? "unavailable" : aiService.getProvider().name();
             String model = aiService == null ? "unavailable" : aiService.getModelName();

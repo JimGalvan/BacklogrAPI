@@ -7,6 +7,9 @@ import com.backlogr.intelligence.domain.AiContentPart;
 import com.backlogr.intelligence.domain.AiModelProvider;
 import com.backlogr.intelligence.domain.Prompt;
 import com.backlogr.intelligence.domain.SystemPromptConstants;
+import com.backlogr.intelligence.domain.dto.RefinementFindingsResponse;
+import com.backlogr.intelligence.domain.dto.RefinementFindingsResponse.Grounding;
+import com.backlogr.intelligence.core.RefinementFindingsParser.SourceEvidence;
 import com.backlogr.intelligence.observability.AiTelemetry;
 import com.backlogr.intelligence.observability.AiTelemetry.TelemetrySpan;
 import com.backlogr.intelligence.providers.AiService;
@@ -57,6 +60,9 @@ public class AiCore extends BaseCore {
     @Inject
     AiTelemetry aiTelemetry;
 
+    @Inject
+    RefinementFindingsParser refinementFindingsParser;
+
     @ConfigProperty(name = "ai.provider", defaultValue = "GEMINI")
     AiModelProvider aiModelProvider;
 
@@ -81,8 +87,9 @@ public class AiCore extends BaseCore {
         }
     }
 
-    public Multi<String> runRefinementAnalysis(UUID userId, UUID workspaceId, String ticketKey) {
-        TelemetrySpan telemetrySpan = aiTelemetry.start("refinement", workspaceId, ticketKey);
+    public RefinementFindingsResponse runRefinementAnalysis(
+            UUID userId, UUID workspaceId, String ticketKey) {
+        TelemetrySpan telemetrySpan = aiTelemetry.start("refinement_findings", workspaceId, ticketKey);
         AiService aiService = null;
         try {
             TicketPromptContext ticketContext = formatTicketContext(
@@ -108,7 +115,15 @@ public class AiCore extends BaseCore {
                             %s
                             """.formatted(ticketContext.text(), firstPassFindings)))
                     .build();
-            return telemetrySpan.observe(aiService, aiService.stream(reviewerPrompt));
+            String reviewedFindings = aiService.ask(reviewerPrompt).await().indefinitely();
+            RefinementFindingsResponse response = refinementFindingsParser.parse(
+                    reviewedFindings,
+                    ticketContext.grounding(),
+                    ticketContext.ticket(),
+                    ticketContext.sourceEvidence(),
+                    ticketContext.imageCount());
+            telemetrySpan.recordSuccess(aiService);
+            return response;
         } catch (RuntimeException exception) {
             telemetrySpan.recordFailure(aiService, exception);
             throw exception;
@@ -126,7 +141,11 @@ public class AiCore extends BaseCore {
 
         List<UUID> sourceIds = ticketContextCore.selectedReadySourceIds(workspaceId, ticketKey);
         List<AiContentPart> mediaParts = formatImageContext(ticketWithComments);
-        if (sourceIds.isEmpty()) return new TicketPromptContext(ticketContext, mediaParts);
+        if (sourceIds.isEmpty()) {
+            return new TicketPromptContext(
+                    ticketContext, mediaParts, ticketWithComments,
+                    Grounding.TICKET, List.of(), mediaParts.size() / 2);
+        }
 
         try {
             CodeIntelligenceContracts.RetrievalResponse retrieval = codeIntelligenceGateway.retrieve(
@@ -137,17 +156,24 @@ public class AiCore extends BaseCore {
                             ticketContext,
                             maxChunks,
                             maxCharacters));
-            String sourceContext = formatSourceContext(retrieval);
-            String groundedContext = sourceContext.isBlank()
+            FormattedSourceContext sourceContext = formatSourceContext(retrieval);
+            String groundedContext = sourceContext.text().isBlank()
                     ? ticketContext
-                    : ticketContext + "\n\nSelected source context:\n" + sourceContext;
-            return new TicketPromptContext(groundedContext, mediaParts);
+                    : ticketContext + "\n\nSelected source context:\n" + sourceContext.text();
+            Grounding grounding = sourceContext.text().isBlank()
+                    ? Grounding.TICKET
+                    : Grounding.TICKET_AND_CODE;
+            return new TicketPromptContext(
+                    groundedContext, mediaParts, ticketWithComments, grounding,
+                    sourceContext.evidence(), mediaParts.size() / 2);
         } catch (RuntimeException exception) {
             logger.warnf(
                     "source_context_retrieval_failed workspace_id=%s ticket_key=%s selected_sources=%d failure=%s",
                     workspaceId, ticketKey, sourceIds.size(), exception.getClass().getSimpleName());
             logger.debug("Source context retrieval failure", exception);
-            return new TicketPromptContext(ticketContext, mediaParts);
+            return new TicketPromptContext(
+                    ticketContext, mediaParts, ticketWithComments,
+                    Grounding.TICKET, List.of(), mediaParts.size() / 2);
         }
     }
 
@@ -197,15 +223,29 @@ public class AiCore extends BaseCore {
         return label.toString();
     }
 
-    private String formatSourceContext(CodeIntelligenceContracts.RetrievalResponse retrieval) {
-        if (retrieval == null) return "";
+    private FormattedSourceContext formatSourceContext(CodeIntelligenceContracts.RetrievalResponse retrieval) {
+        if (retrieval == null) return new FormattedSourceContext("", List.of());
         StringBuilder context = new StringBuilder();
+        List<SourceEvidence> evidence = new ArrayList<>();
+        Map<UUID, String> sourceNames = new LinkedHashMap<>();
+        List<CodeIntelligenceContracts.SourceReference> chunks = retrieval.chunks() == null
+                ? List.of()
+                : retrieval.chunks();
+        for (CodeIntelligenceContracts.SourceReference chunk : chunks) {
+            if (chunk.sourceId() != null && chunk.sourceName() != null && !chunk.sourceName().isBlank()) {
+                sourceNames.putIfAbsent(chunk.sourceId(), chunk.sourceName());
+            }
+        }
         List<CodeIntelligenceContracts.SourceProfile> profiles = retrieval.profiles() == null
                 ? List.of()
                 : retrieval.profiles();
+        int profileNumber = 1;
         for (CodeIntelligenceContracts.SourceProfile profile : profiles) {
+            String sourceName = sourceNames.getOrDefault(
+                    profile.sourceId(), "Selected source " + profileNumber++);
             context.append("""
                     Repository profile:
+                    Source: %s
                     Type: %s
                     Purpose: %s
                     Capabilities: %s
@@ -215,6 +255,7 @@ public class AiCore extends BaseCore {
                     Architecture: %s
 
                     """.formatted(
+                    sourceName,
                     profile.type(),
                     profile.purpose(),
                     String.join(", ", profile.capabilities()),
@@ -222,10 +263,8 @@ public class AiCore extends BaseCore {
                     String.join(", ", profile.integrations()),
                     profile.data(),
                     profile.architecture()));
+            evidence.add(new SourceEvidence(profile.sourceId(), sourceName, null, true));
         }
-        List<CodeIntelligenceContracts.SourceReference> chunks = retrieval.chunks() == null
-                ? List.of()
-                : retrieval.chunks();
         for (CodeIntelligenceContracts.SourceReference chunk : chunks) {
             String lines = chunk.startLine() == null
                     ? ""
@@ -247,8 +286,10 @@ public class AiCore extends BaseCore {
                     lines,
                     chunk.revision(),
                     chunk.text()));
+            evidence.add(new SourceEvidence(
+                    chunk.sourceId(), chunk.sourceName(), chunk.path(), false));
         }
-        return context.toString().strip();
+        return new FormattedSourceContext(context.toString().strip(), List.copyOf(evidence));
     }
 
     private TicketWithComments getTicketWithComments(UUID userId, UUID workspaceId, String ticketKey) {
@@ -264,7 +305,13 @@ public class AiCore extends BaseCore {
                 .orElseThrow(() -> new WebApplicationException("AI service not available.", 503));
     }
 
-    private record TicketPromptContext(String text, List<AiContentPart> mediaParts) {
+    private record TicketPromptContext(
+            String text,
+            List<AiContentPart> mediaParts,
+            TicketWithComments ticket,
+            Grounding grounding,
+            List<SourceEvidence> sourceEvidence,
+            int imageCount) {
         private List<AiContentPart> parts() {
             return parts(text);
         }
@@ -275,5 +322,8 @@ public class AiCore extends BaseCore {
             parts.addAll(mediaParts);
             return List.copyOf(parts);
         }
+    }
+
+    private record FormattedSourceContext(String text, List<SourceEvidence> evidence) {
     }
 }
