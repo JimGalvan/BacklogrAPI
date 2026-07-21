@@ -8,6 +8,6 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record OpenAiChatRequest(
         String model,
-        List<OpenAiMessage> messages,
+        List<OpenAiRequestMessage> messages,
         boolean stream,
         @JsonProperty("reasoning_effort") String reasoningEffort) {}

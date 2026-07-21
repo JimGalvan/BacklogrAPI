@@ -21,6 +21,10 @@ public record Prompt(List<AiMessage> messages) {
             return add(AiMessage.user(content));
         }
 
+        public Builder user(List<AiContentPart> parts) {
+            return add(AiMessage.user(parts));
+        }
+
         public Builder add(AiMessage message) {
             messages.add(message);
             return this;

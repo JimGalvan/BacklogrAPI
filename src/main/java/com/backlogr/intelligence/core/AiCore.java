@@ -3,6 +3,7 @@ package com.backlogr.intelligence.core;
 import com.backlogr.common.Result;
 import com.backlogr.intelligence.code.CodeIntelligenceContracts;
 import com.backlogr.intelligence.code.CodeIntelligenceGateway;
+import com.backlogr.intelligence.domain.AiContentPart;
 import com.backlogr.intelligence.domain.AiModelProvider;
 import com.backlogr.intelligence.domain.Prompt;
 import com.backlogr.intelligence.domain.SystemPromptConstants;
@@ -13,6 +14,10 @@ import com.backlogr.intelligence.providers.AiServiceFactory;
 import com.backlogr.tickets.common.TicketContentFormatter;
 import com.backlogr.tickets.core.TicketCore;
 import com.backlogr.tickets.core.TicketContextCore;
+import com.backlogr.tickets.domain.TicketMedia;
+import com.backlogr.tickets.domain.TicketMediaOrigin;
+import com.backlogr.tickets.domain.TicketMediaType;
+import com.backlogr.tickets.domain.dto.TicketCommentResponse;
 import com.backlogr.tickets.domain.dto.TicketWithComments;
 import com.backlogr.workspaces.core.BaseCore;
 import io.smallrye.mutiny.Multi;
@@ -22,13 +27,17 @@ import jakarta.ws.rs.WebApplicationException;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @ApplicationScoped
 public class AiCore extends BaseCore {
 
     private static final Logger logger = Logger.getLogger(AiCore.class);
+    private static final int MAX_IMAGE_CONTEXT = 5;
 
     @Inject
     TicketCore ticketCore;
@@ -55,7 +64,7 @@ public class AiCore extends BaseCore {
         TelemetrySpan telemetrySpan = aiTelemetry.start("tldr", workspaceId, ticketKey);
         AiService aiService = null;
         try {
-            String ticketContext = formatTicketContext(
+            TicketPromptContext ticketContext = formatTicketContext(
                     userId, workspaceId, ticketKey,
                     SourceGroundingConstants.TLDR_MAX_CHUNKS,
                     SourceGroundingConstants.TLDR_MAX_CHARACTERS);
@@ -63,7 +72,7 @@ public class AiCore extends BaseCore {
 
             Prompt prompt = Prompt.builder()
                     .system(SystemPromptConstants.TLDR)
-                    .user(ticketContext)
+                    .user(ticketContext.parts())
                     .build();
             return telemetrySpan.observe(aiService, aiService.stream(prompt));
         } catch (RuntimeException exception) {
@@ -76,7 +85,7 @@ public class AiCore extends BaseCore {
         TelemetrySpan telemetrySpan = aiTelemetry.start("test_cases", workspaceId, ticketKey);
         AiService aiService = null;
         try {
-            String ticketContext = formatTicketContext(
+            TicketPromptContext ticketContext = formatTicketContext(
                     userId, workspaceId, ticketKey,
                     SourceGroundingConstants.TEST_CASES_MAX_CHUNKS,
                     SourceGroundingConstants.TEST_CASES_MAX_CHARACTERS);
@@ -84,7 +93,7 @@ public class AiCore extends BaseCore {
 
             Prompt prompt = Prompt.builder()
                     .system(SystemPromptConstants.TEST_CASES)
-                    .user(ticketContext)
+                    .user(ticketContext.parts())
                     .build();
             return telemetrySpan.observe(aiService, aiService.stream(prompt));
         } catch (RuntimeException exception) {
@@ -97,7 +106,7 @@ public class AiCore extends BaseCore {
         TelemetrySpan telemetrySpan = aiTelemetry.start("refinement", workspaceId, ticketKey);
         AiService aiService = null;
         try {
-            String ticketContext = formatTicketContext(
+            TicketPromptContext ticketContext = formatTicketContext(
                     userId, workspaceId, ticketKey,
                     SourceGroundingConstants.REFINEMENT_MAX_CHUNKS,
                     SourceGroundingConstants.REFINEMENT_MAX_CHARACTERS);
@@ -105,20 +114,20 @@ public class AiCore extends BaseCore {
 
             Prompt firstPassPrompt = Prompt.builder()
                     .system(SystemPromptConstants.REFINEMENT_ANALYSIS)
-                    .user(ticketContext)
+                    .user(ticketContext.parts())
                     .build();
             String firstPassFindings = aiService.ask(firstPassPrompt).await().indefinitely();
 
             Prompt reviewerPrompt = Prompt.builder()
                     .system(SystemPromptConstants.REFINEMENT_REVIEWER)
-                    .user("""
+                    .user(ticketContext.parts("""
                             %s
 
                             ---
 
                             First-pass findings to review (plain-text list):
                             %s
-                            """.formatted(ticketContext, firstPassFindings))
+                            """.formatted(ticketContext.text(), firstPassFindings)))
                     .build();
             return telemetrySpan.observe(aiService, aiService.stream(reviewerPrompt));
         } catch (RuntimeException exception) {
@@ -127,7 +136,7 @@ public class AiCore extends BaseCore {
         }
     }
 
-    private String formatTicketContext(
+    private TicketPromptContext formatTicketContext(
             UUID userId,
             UUID workspaceId,
             String ticketKey,
@@ -159,7 +168,8 @@ public class AiCore extends BaseCore {
                 formattedComments);
 
         List<UUID> sourceIds = ticketContextCore.selectedReadySourceIds(workspaceId, ticketKey);
-        if (sourceIds.isEmpty()) return ticketContext;
+        List<AiContentPart> mediaParts = formatImageContext(ticketWithComments);
+        if (sourceIds.isEmpty()) return new TicketPromptContext(ticketContext, mediaParts);
 
         try {
             CodeIntelligenceContracts.RetrievalResponse retrieval = codeIntelligenceGateway.retrieve(
@@ -171,16 +181,63 @@ public class AiCore extends BaseCore {
                             maxChunks,
                             maxCharacters));
             String sourceContext = formatSourceContext(retrieval);
-            return sourceContext.isBlank()
+            String groundedContext = sourceContext.isBlank()
                     ? ticketContext
                     : ticketContext + "\n\nSelected source context:\n" + sourceContext;
+            return new TicketPromptContext(groundedContext, mediaParts);
         } catch (RuntimeException exception) {
             logger.warnf(
                     "source_context_retrieval_failed workspace_id=%s ticket_key=%s selected_sources=%d failure=%s",
                     workspaceId, ticketKey, sourceIds.size(), exception.getClass().getSimpleName());
             logger.debug("Source context retrieval failure", exception);
-            return ticketContext;
+            return new TicketPromptContext(ticketContext, mediaParts);
         }
+    }
+
+    private List<AiContentPart> formatImageContext(TicketWithComments ticketWithComments) {
+        Map<String, TicketMedia> uniqueImages = new LinkedHashMap<>();
+        addImages(uniqueImages, ticketWithComments.ticket().media());
+        for (TicketCommentResponse comment : ticketWithComments.comments()) {
+            addImages(uniqueImages, comment.media());
+        }
+
+        List<AiContentPart> parts = new ArrayList<>();
+        int number = 1;
+        for (TicketMedia media : uniqueImages.values()) {
+            if (number > MAX_IMAGE_CONTEXT) break;
+            parts.add(AiContentPart.text(formatImageLabel(number, media)));
+            parts.add(AiContentPart.image(media.url(), AiContentPart.ImageDetail.HIGH));
+            number++;
+        }
+        return List.copyOf(parts);
+    }
+
+    private void addImages(Map<String, TicketMedia> images, List<TicketMedia> candidates) {
+        if (candidates == null) return;
+        candidates.stream()
+                .filter(media -> media != null && media.type() == TicketMediaType.IMAGE)
+                .forEach(media -> images.putIfAbsent(media.url(), media));
+    }
+
+    private String formatImageLabel(int number, TicketMedia media) {
+        StringBuilder label = new StringBuilder("\n\nImage context ")
+                .append(number)
+                .append(" [origin=")
+                .append(media.origin() == TicketMediaOrigin.DESCRIPTION ? "ticket description" : "comment");
+        if (media.commentId() != null && !media.commentId().isBlank()) {
+            label.append(", commentId=").append(media.commentId());
+        }
+        if (media.authorName() != null && !media.authorName().isBlank()) {
+            label.append(", author=").append(media.authorName());
+        }
+        if (media.authorEmail() != null && !media.authorEmail().isBlank()) {
+            label.append(", email=").append(media.authorEmail());
+        }
+        label.append(']');
+        if (media.altText() != null && !media.altText().isBlank()) {
+            label.append("\nAlt text: ").append(media.altText());
+        }
+        return label.toString();
     }
 
     private String formatSourceContext(CodeIntelligenceContracts.RetrievalResponse retrieval) {
@@ -248,5 +305,18 @@ public class AiCore extends BaseCore {
     private AiService getAiService() {
         return aiServiceFactory.resolve(aiModelProvider)
                 .orElseThrow(() -> new WebApplicationException("AI service not available.", 503));
+    }
+
+    private record TicketPromptContext(String text, List<AiContentPart> mediaParts) {
+        private List<AiContentPart> parts() {
+            return parts(text);
+        }
+
+        private List<AiContentPart> parts(String textContent) {
+            List<AiContentPart> parts = new ArrayList<>(mediaParts.size() + 1);
+            parts.add(AiContentPart.text(textContent));
+            parts.addAll(mediaParts);
+            return List.copyOf(parts);
+        }
     }
 }

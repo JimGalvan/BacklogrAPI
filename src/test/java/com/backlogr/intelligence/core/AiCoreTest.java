@@ -4,6 +4,7 @@ import com.backlogr.common.Result;
 import com.backlogr.connections.domain.Provider;
 import com.backlogr.intelligence.code.CodeIntelligenceContracts;
 import com.backlogr.intelligence.code.CodeIntelligenceGateway;
+import com.backlogr.intelligence.domain.AiContentPart;
 import com.backlogr.intelligence.domain.AiModelProvider;
 import com.backlogr.intelligence.domain.Prompt;
 import com.backlogr.intelligence.observability.AiTelemetry;
@@ -14,6 +15,9 @@ import com.backlogr.tickets.core.TicketCore;
 import com.backlogr.tickets.core.TicketContextCore;
 import com.backlogr.tickets.domain.TicketPriority;
 import com.backlogr.tickets.domain.RichTextContent;
+import com.backlogr.tickets.domain.TicketMedia;
+import com.backlogr.tickets.domain.TicketMediaOrigin;
+import com.backlogr.tickets.domain.TicketMediaType;
 import com.backlogr.tickets.domain.TicketStatus;
 import com.backlogr.tickets.domain.dto.TicketAggregateResponse;
 import com.backlogr.tickets.domain.dto.TicketCommentResponse;
@@ -171,6 +175,54 @@ class AiCoreTest {
         assertFalse(userMessage(aiService.streamedPrompts.getFirst()).contains("Selected source context"));
     }
 
+    @Test
+    void includesFiveUniqueHighDetailImagesInEveryAnalysisFlow() throws Exception {
+        List<TicketMedia> descriptionMedia = List.of(
+                media("description-image-1", "https://example.com/step-1.png", "First screen",
+                        TicketMediaOrigin.DESCRIPTION, null, "reporter", null),
+                media("description-image-2", "https://example.com/step-2.png", "Second screen",
+                        TicketMediaOrigin.DESCRIPTION, null, "reporter", null),
+                media("description-image-3", "https://example.com/step-3.png", null,
+                        TicketMediaOrigin.DESCRIPTION, null, "reporter", null));
+        List<TicketMedia> commentMedia = List.of(
+                media("comment-9001-image-1", "https://example.com/step-3.png", "Duplicate",
+                        TicketMediaOrigin.COMMENT, "9001", "reviewer", "reviewer@example.com"),
+                media("comment-9001-image-2", "https://example.com/step-4.png", "Fourth screen",
+                        TicketMediaOrigin.COMMENT, "9001", "reviewer", "reviewer@example.com"),
+                media("comment-9001-image-3", "https://example.com/step-5.png", "Fifth screen",
+                        TicketMediaOrigin.COMMENT, "9001", "reviewer", "reviewer@example.com"),
+                media("comment-9001-image-4", "https://example.com/step-6.png", "Excluded screen",
+                        TicketMediaOrigin.COMMENT, "9001", "reviewer", "reviewer@example.com"));
+        StubAiService aiService = new StubAiService();
+        AiCore core = core(Result.ok(githubIssue(descriptionMedia, commentMedia)), Optional.of(aiService));
+
+        core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+        core.generateTestCases(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+        core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+
+        List<Prompt> prompts = List.of(
+                aiService.streamedPrompts.get(0),
+                aiService.streamedPrompts.get(1),
+                aiService.askedPrompts.getFirst(),
+                aiService.streamedPrompts.get(2));
+        for (Prompt prompt : prompts) {
+            List<AiContentPart.Image> images = userImages(prompt);
+            assertEquals(5, images.size());
+            assertEquals("https://example.com/step-1.png", images.getFirst().url());
+            assertEquals("https://example.com/step-5.png", images.getLast().url());
+            assertTrue(images.stream().allMatch(image -> image.detail() == AiContentPart.ImageDetail.HIGH));
+            assertFalse(images.stream().anyMatch(image -> image.url().endsWith("step-6.png")));
+
+            String context = userMessage(prompt);
+            assertTrue(context.contains("Image context 1 [origin=ticket description, author=reporter]"));
+            assertTrue(context.contains("Alt text: First screen"));
+            assertTrue(context.contains(
+                    "Image context 4 [origin=comment, commentId=9001, author=reviewer, "
+                            + "email=reviewer@example.com]"));
+            assertFalse(context.contains("Provider: GITHUB"));
+        }
+    }
+
     private AiCore core(Result<TicketWithComments> ticketResult, Optional<AiService> aiService) {
         return core(ticketResult, aiService, List.of(), null);
     }
@@ -196,6 +248,12 @@ class AiCoreTest {
     }
 
     private TicketWithComments githubIssue() throws Exception {
+        return githubIssue(List.of(), List.of());
+    }
+
+    private TicketWithComments githubIssue(
+            List<TicketMedia> descriptionMedia,
+            List<TicketMedia> commentMedia) throws Exception {
         TicketAggregateResponse ticket = new TicketAggregateResponse(
                 UUID.randomUUID(),
                 TICKET_KEY,
@@ -206,7 +264,7 @@ class AiCoreTest {
                 Provider.GITHUB,
                 "https://github.com/backlogr/demo/issues/42",
                 RichTextContent.markdown("Generate **insights** from the issue and comments."),
-                List.of(),
+                descriptionMedia,
                 TicketStatus.TODO,
                 TicketPriority.HIGH,
                 null,
@@ -219,10 +277,30 @@ class AiCoreTest {
                 "reviewer@example.com",
                 "reviewer",
                 RichTextContent.markdown("Keep the MVP `ticket-only`."),
-                List.of(),
+                commentMedia,
                 Instant.parse("2026-07-19T12:10:00Z"),
                 Instant.parse("2026-07-19T12:10:00Z"));
         return new TicketWithComments(ticket, List.of(comment));
+    }
+
+    private TicketMedia media(
+            String id,
+            String url,
+            String altText,
+            TicketMediaOrigin origin,
+            String commentId,
+            String authorName,
+            String authorEmail) {
+        return new TicketMedia(
+                id,
+                TicketMediaType.IMAGE,
+                url,
+                "image/png",
+                altText,
+                origin,
+                commentId,
+                authorName,
+                authorEmail);
     }
 
     private String userMessage(Prompt prompt) {
@@ -231,6 +309,17 @@ class AiCoreTest {
                 .findFirst()
                 .orElseThrow()
                 .content();
+    }
+
+    private List<AiContentPart.Image> userImages(Prompt prompt) {
+        return prompt.messages().stream()
+                .filter(message -> "user".equals(message.role()))
+                .findFirst()
+                .orElseThrow()
+                .parts().stream()
+                .filter(AiContentPart.Image.class::isInstance)
+                .map(AiContentPart.Image.class::cast)
+                .toList();
     }
 
     private static final class StubTicketCore extends TicketCore {

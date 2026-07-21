@@ -1,11 +1,14 @@
 package com.backlogr.intelligence.providers.openai;
 
 import com.backlogr.intelligence.domain.AiModelProvider;
+import com.backlogr.intelligence.domain.AiContentPart;
+import com.backlogr.intelligence.domain.AiMessage;
 import com.backlogr.intelligence.domain.Prompt;
 import com.backlogr.intelligence.providers.AiService;
 import com.backlogr.intelligence.providers.openai.dto.OpenAiChatRequest;
 import com.backlogr.intelligence.providers.openai.dto.OpenAiChatResponse;
 import com.backlogr.intelligence.providers.openai.dto.OpenAiMessage;
+import com.backlogr.intelligence.providers.openai.dto.OpenAiRequestMessage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
@@ -21,6 +24,7 @@ import org.jboss.logging.Logger;
 
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 @ApplicationScoped
@@ -113,12 +117,32 @@ public class OpenAiAiService implements AiService {
         return extractor.apply(response.choices().get(0));
     }
 
-    private OpenAiChatRequest buildRequest(Prompt prompt, boolean stream) {
-        List<OpenAiMessage> openAiMessages = prompt.messages().stream()
-                .map(message -> new OpenAiMessage(message.role(), message.content()))
+    OpenAiChatRequest buildRequest(Prompt prompt, boolean stream) {
+        List<OpenAiRequestMessage> openAiMessages = prompt.messages().stream()
+                .map(this::toRequestMessage)
                 .toList();
 
         return new OpenAiChatRequest(defaultModel, openAiMessages, stream, reasoningEffort);
+    }
+
+    private OpenAiRequestMessage toRequestMessage(AiMessage message) {
+        boolean containsImage = message.parts().stream().anyMatch(AiContentPart.Image.class::isInstance);
+        if (!containsImage) {
+            return new OpenAiRequestMessage(message.role(), message.content());
+        }
+
+        List<OpenAiRequestMessage.ContentPart> content = message.parts().stream()
+                .map(this::toContentPart)
+                .toList();
+        return new OpenAiRequestMessage(message.role(), content);
+    }
+
+    private OpenAiRequestMessage.ContentPart toContentPart(AiContentPart part) {
+        return switch (part) {
+            case AiContentPart.Text text -> OpenAiRequestMessage.ContentPart.text(text.text());
+            case AiContentPart.Image image -> OpenAiRequestMessage.ContentPart.image(
+                    image.url(), image.detail().name().toLowerCase(Locale.ROOT));
+        };
     }
 
     private String authorizationHeader() {
