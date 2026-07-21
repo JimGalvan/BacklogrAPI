@@ -9,7 +9,7 @@ source files that support them.
 
 Built for **OpenAI Build Week 2026** in the **Developer Tools** category.
 
-**[Live demo](https://backlogrweb-production.up.railway.app/)** · **[Demo video](https://www.youtube.com/watch?v=I5hB2ElFFtA)**
+**[Live demo](https://backlogrweb-production.up.railway.app/)** · **[Demo video](https://www.youtube.com/watch?v=I5hB2ElFFtA)** · **[Devpost submission](https://devpost.com/software/devtest)**
 
 > Judges: use the hosted URL and credentials supplied in the private Devpost testing
 > instructions. The prepared account contains imported Excalidraw tickets, an indexed
@@ -227,6 +227,8 @@ Then open `http://localhost:4200`. The backend health endpoint is
 - The prepared experience targets modern desktop browsers.
 - Jira, Linear, Azure DevOps, and Figma workflows are not part of the submitted MVP.
 - Automated QA or test-case generation is outside the current MVP interface.
+- Backlogr can analyze screenshots attached to tickets, but it cannot process or interpret
+  video attachments in the current MVP.
 - Branch selection is not yet supported; a repository is indexed from its default branch.
 - Backlogr currently grounds analysis in a single code repository Source. Many context
   Sources that would strengthen refinement are not yet supported—among them similar or
