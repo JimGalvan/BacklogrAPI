@@ -241,7 +241,11 @@ Then open `http://localhost:4200`. The backend health endpoint is
   related tickets, pull requests, design files, requirements documents, and videos for
   ticket analysis. Broadening the set of Sources is a primary direction for improving
   finding quality.
-- Large repositories require additional profiling and indexing time.
+- Repository indexing is asynchronous and is not instantaneous. It is usually a short
+  wait during MVP testing, but the exact time depends on repository size and file mix;
+  larger repositories take longer because Backlogr builds both the analysis context and
+  attempts the isolated Relevant Files catalog before the Source becomes ready. A v2
+  catalog failure does not invalidate a successfully built v1 analysis index.
 - Analysis quality depends on the information present in the ticket, comments,
   screenshots, and retrieved repository context.
 - Relevant-file retrieval is bounded and may not surface every affected file.
