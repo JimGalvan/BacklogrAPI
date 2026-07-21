@@ -3,6 +3,9 @@ package com.backlogr.intelligence.core;
 import com.backlogr.common.Result;
 import com.backlogr.intelligence.code.CodeIntelligenceContracts;
 import com.backlogr.intelligence.code.CodeIntelligenceGateway;
+import com.backlogr.intelligence.cache.InsightCache;
+import com.backlogr.intelligence.cache.InsightCacheConstants;
+import com.backlogr.intelligence.cache.InsightCacheKeyFactory;
 import com.backlogr.intelligence.domain.AiContentPart;
 import com.backlogr.intelligence.domain.AiModelProvider;
 import com.backlogr.intelligence.domain.Prompt;
@@ -31,6 +34,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,41 +67,111 @@ public class AiCore extends BaseCore {
     @Inject
     RefinementFindingsParser refinementFindingsParser;
 
+    @Inject
+    InsightCache insightCache;
+
+    @Inject
+    InsightCacheKeyFactory insightCacheKeyFactory;
+
     @ConfigProperty(name = "ai.provider", defaultValue = "GEMINI")
     AiModelProvider aiModelProvider;
 
     public Multi<String> getTlDr(UUID userId, UUID workspaceId, String ticketKey) {
-        TelemetrySpan telemetrySpan = aiTelemetry.start("tldr", workspaceId, ticketKey);
-        AiService aiService = null;
-        try {
-            TicketPromptContext ticketContext = formatTicketContext(
-                    userId, workspaceId, ticketKey,
-                    SourceGroundingConstants.TLDR_MAX_CHUNKS,
-                    SourceGroundingConstants.TLDR_MAX_CHARACTERS);
-            aiService = getAiService();
+        return getTlDr(userId, workspaceId, ticketKey, false);
+    }
 
+    public Multi<String> getTlDr(
+            UUID userId, UUID workspaceId, String ticketKey, boolean refresh) {
+        ContextInputs inputs = prepareContext(userId, workspaceId, ticketKey);
+        AiService aiService = getAiService();
+        String cacheKey = tldrCacheKey(workspaceId, inputs, aiService);
+        if (refresh) {
+            insightCache.recordBypass(InsightCacheConstants.TLDR, cacheKey);
+        } else {
+            var cached = insightCache.get(InsightCacheConstants.TLDR, cacheKey, String.class);
+            if (cached.isPresent()) return Multi.createFrom().item(cached.get());
+        }
+
+        TicketPromptContext ticketContext = formatTicketContext(
+                inputs, workspaceId,
+                SourceGroundingConstants.TLDR_MAX_CHUNKS,
+                SourceGroundingConstants.TLDR_MAX_CHARACTERS);
+        TelemetrySpan telemetrySpan = aiTelemetry.start("tldr", workspaceId, ticketKey);
+        try {
             Prompt prompt = Prompt.builder()
                     .system(SystemPromptConstants.TLDR)
                     .user(ticketContext.parts())
                     .build();
-            return telemetrySpan.observe(aiService, aiService.stream(prompt));
+            StringBuilder completed = new StringBuilder();
+            Multi<String> stream = aiService.stream(prompt)
+                    .onItem().invoke(completed::append)
+                    .onCompletion().invoke(() -> {
+                        String value = completed.toString();
+                        if (isCompleteTldr(value)) {
+                            insightCache.put(
+                                    InsightCacheConstants.TLDR, cacheKey, value, String.class);
+                        }
+                    });
+            return telemetrySpan.observe(aiService, stream);
         } catch (RuntimeException exception) {
             telemetrySpan.recordFailure(aiService, exception);
             throw exception;
         }
     }
 
+    private boolean isCompleteTldr(String value) {
+        if (value == null) return false;
+        String trimmed = value.strip();
+        return trimmed.startsWith("<tldr>")
+                && trimmed.endsWith("</tldr>")
+                && trimmed.length() > "<tldr></tldr>".length();
+    }
+
+    private String tldrCacheKey(
+            UUID workspaceId,
+            ContextInputs inputs,
+            AiService aiService) {
+        List<String> parts = new ArrayList<>();
+        parts.add("contract:v1");
+        parts.add(SystemPromptConstants.TLDR);
+        parts.add(aiService.getProvider().name());
+        parts.add(aiService.getModelName());
+        parts.add(Integer.toString(SourceGroundingConstants.TLDR_MAX_CHUNKS));
+        parts.add(Integer.toString(SourceGroundingConstants.TLDR_MAX_CHARACTERS));
+        addContentFingerprint(parts, inputs);
+        return insightCacheKeyFactory.create(
+                InsightCacheConstants.TLDR,
+                workspaceId,
+                inputs.ticket().ticket().id(),
+                parts);
+    }
+
     public RefinementFindingsResponse runRefinementAnalysis(
             UUID userId, UUID workspaceId, String ticketKey) {
-        TelemetrySpan telemetrySpan = aiTelemetry.start("refinement_findings", workspaceId, ticketKey);
-        AiService aiService = null;
-        try {
-            TicketPromptContext ticketContext = formatTicketContext(
-                    userId, workspaceId, ticketKey,
-                    SourceGroundingConstants.REFINEMENT_MAX_CHUNKS,
-                    SourceGroundingConstants.REFINEMENT_MAX_CHARACTERS);
-            aiService = getAiService();
+        return runRefinementAnalysis(userId, workspaceId, ticketKey, false);
+    }
 
+    public RefinementFindingsResponse runRefinementAnalysis(
+            UUID userId, UUID workspaceId, String ticketKey, boolean refresh) {
+        ContextInputs inputs = prepareContext(userId, workspaceId, ticketKey);
+        AiService aiService = getAiService();
+        String cacheKey = refinementCacheKey(workspaceId, inputs, aiService);
+        if (refresh) {
+            insightCache.recordBypass(InsightCacheConstants.REFINEMENT_FINDINGS, cacheKey);
+        } else {
+            var cached = insightCache.get(
+                    InsightCacheConstants.REFINEMENT_FINDINGS,
+                    cacheKey,
+                    RefinementFindingsResponse.class);
+            if (cached.isPresent()) return cached.get();
+        }
+
+        TicketPromptContext ticketContext = formatTicketContext(
+                inputs, workspaceId,
+                SourceGroundingConstants.REFINEMENT_MAX_CHUNKS,
+                SourceGroundingConstants.REFINEMENT_MAX_CHARACTERS);
+        TelemetrySpan telemetrySpan = aiTelemetry.start("refinement_findings", workspaceId, ticketKey);
+        try {
             Prompt firstPassPrompt = Prompt.builder()
                     .system(SystemPromptConstants.REFINEMENT_ANALYSIS)
                     .user(ticketContext.parts())
@@ -122,6 +196,11 @@ public class AiCore extends BaseCore {
                     ticketContext.ticket(),
                     ticketContext.sourceEvidence(),
                     ticketContext.imageCount());
+            insightCache.put(
+                    InsightCacheConstants.REFINEMENT_FINDINGS,
+                    cacheKey,
+                    response,
+                    RefinementFindingsResponse.class);
             telemetrySpan.recordSuccess(aiService);
             return response;
         } catch (RuntimeException exception) {
@@ -130,17 +209,63 @@ public class AiCore extends BaseCore {
         }
     }
 
-    private TicketPromptContext formatTicketContext(
-            UUID userId,
+    private String refinementCacheKey(
             UUID workspaceId,
-            String ticketKey,
+            ContextInputs inputs,
+            AiService aiService) {
+        List<String> fingerprintParts = new ArrayList<>();
+        fingerprintParts.add("contract:v1");
+        fingerprintParts.add(SystemPromptConstants.REFINEMENT_ANALYSIS);
+        fingerprintParts.add(SystemPromptConstants.REFINEMENT_REVIEWER);
+        fingerprintParts.add(aiService.getProvider().name());
+        fingerprintParts.add(aiService.getModelName());
+        fingerprintParts.add(Integer.toString(SourceGroundingConstants.REFINEMENT_MAX_CHUNKS));
+        fingerprintParts.add(Integer.toString(SourceGroundingConstants.REFINEMENT_MAX_CHARACTERS));
+        addContentFingerprint(fingerprintParts, inputs);
+        return insightCacheKeyFactory.create(
+                InsightCacheConstants.REFINEMENT_FINDINGS,
+                workspaceId,
+                inputs.ticket().ticket().id(),
+                fingerprintParts);
+    }
+
+    private void addContentFingerprint(List<String> fingerprintParts, ContextInputs inputs) {
+        fingerprintParts.add("ticket:" + inputs.ticketText());
+        for (AiContentPart part : inputs.mediaParts()) {
+            if (part instanceof AiContentPart.Text text) {
+                fingerprintParts.add("text:" + text.text());
+            } else if (part instanceof AiContentPart.Image image) {
+                fingerprintParts.add("image:" + image.url() + ":" + image.detail());
+            }
+        }
+        inputs.readySources().stream()
+                .sorted(Comparator.comparing(source -> source.sourceId().toString()))
+                .forEach(source -> {
+                    fingerprintParts.add("source-id:" + source.sourceId());
+                    fingerprintParts.add("source-revision:" + source.revision());
+                });
+    }
+
+    private ContextInputs prepareContext(UUID userId, UUID workspaceId, String ticketKey) {
+        TicketWithComments ticketWithComments = getTicketWithComments(userId, workspaceId, ticketKey);
+        String ticketText = ticketContentFormatter.formatTicket(ticketWithComments);
+        List<AiContentPart> mediaParts = formatImageContext(ticketWithComments);
+        List<TicketContextCore.ReadySource> readySources =
+                ticketContextCore.selectedReadySources(workspaceId, ticketKey);
+        return new ContextInputs(ticketWithComments, ticketText, mediaParts, readySources);
+    }
+
+    private TicketPromptContext formatTicketContext(
+            ContextInputs inputs,
+            UUID workspaceId,
             int maxChunks,
             int maxCharacters) {
-        TicketWithComments ticketWithComments = getTicketWithComments(userId, workspaceId, ticketKey);
-        String ticketContext = ticketContentFormatter.formatTicket(ticketWithComments);
-
-        List<UUID> sourceIds = ticketContextCore.selectedReadySourceIds(workspaceId, ticketKey);
-        List<AiContentPart> mediaParts = formatImageContext(ticketWithComments);
+        TicketWithComments ticketWithComments = inputs.ticket();
+        String ticketContext = inputs.ticketText();
+        List<AiContentPart> mediaParts = inputs.mediaParts();
+        List<UUID> sourceIds = inputs.readySources().stream()
+                .map(TicketContextCore.ReadySource::sourceId)
+                .toList();
         if (sourceIds.isEmpty()) {
             return new TicketPromptContext(
                     ticketContext, mediaParts, ticketWithComments,
@@ -169,7 +294,8 @@ public class AiCore extends BaseCore {
         } catch (RuntimeException exception) {
             logger.warnf(
                     "source_context_retrieval_failed workspace_id=%s ticket_key=%s selected_sources=%d failure=%s",
-                    workspaceId, ticketKey, sourceIds.size(), exception.getClass().getSimpleName());
+                    workspaceId, ticketWithComments.ticket().ticketKey(), sourceIds.size(),
+                    exception.getClass().getSimpleName());
             logger.debug("Source context retrieval failure", exception);
             return new TicketPromptContext(
                     ticketContext, mediaParts, ticketWithComments,
@@ -322,6 +448,13 @@ public class AiCore extends BaseCore {
             parts.addAll(mediaParts);
             return List.copyOf(parts);
         }
+    }
+
+    private record ContextInputs(
+            TicketWithComments ticket,
+            String ticketText,
+            List<AiContentPart> mediaParts,
+            List<TicketContextCore.ReadySource> readySources) {
     }
 
     private record FormattedSourceContext(String text, List<SourceEvidence> evidence) {

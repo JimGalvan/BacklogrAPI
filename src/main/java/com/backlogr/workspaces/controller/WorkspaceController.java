@@ -228,9 +228,10 @@ public class WorkspaceController extends BaseController {
     })
     public Response getRelevantFiles(
             @PathParam("workspaceId") UUID workspaceId,
-            @PathParam("ticketKey") String ticketKey) {
+            @PathParam("ticketKey") String ticketKey,
+            @QueryParam("refresh") @DefaultValue("false") boolean refresh) {
         return toResponse(relevantFilesCore.getRelevantFiles(
-                authenticatedUserId(), workspaceId, ticketKey));
+                authenticatedUserId(), workspaceId, ticketKey, refresh));
     }
 
     @DELETE

@@ -4,6 +4,8 @@ import com.backlogr.common.Result;
 import com.backlogr.connections.domain.Provider;
 import com.backlogr.intelligence.code.CodeIntelligenceContracts;
 import com.backlogr.intelligence.code.CodeIntelligenceGateway;
+import com.backlogr.intelligence.cache.InsightCache;
+import com.backlogr.intelligence.cache.InsightCacheKeyFactory;
 import com.backlogr.intelligence.domain.dto.RelevantFilesResponse;
 import com.backlogr.tickets.common.TicketContentFormatter;
 import com.backlogr.tickets.core.TicketContextCore;
@@ -19,6 +21,9 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -154,6 +159,21 @@ class RelevantFilesCoreTest {
         assertEquals("Relevant files are temporarily unavailable.", result.getMessage());
     }
 
+    @Test
+    void reusesCachedFilesAndAllowsExplicitRefresh() {
+        StubGateway gateway = new StubGateway(new CodeIntelligenceContracts.RetrievalResponse(
+                UUID.randomUUID(), WORKSPACE_ID, List.of(),
+                List.of(reference(SOURCE_ID, "src/first.java", "excerpt", 1, 2)), List.of()));
+        RelevantFilesCore core = core(Result.ok(ticket()), List.of(SOURCE_ID), gateway);
+
+        core.getRelevantFiles(USER_ID, WORKSPACE_ID, TICKET_KEY);
+        core.getRelevantFiles(USER_ID, WORKSPACE_ID, TICKET_KEY);
+        assertEquals(1, gateway.requests.size());
+
+        core.getRelevantFiles(USER_ID, WORKSPACE_ID, TICKET_KEY, true);
+        assertEquals(2, gateway.requests.size());
+    }
+
     private RelevantFilesCore core(
             Result<TicketWithComments> ticketResult,
             List<UUID> sourceIds,
@@ -165,6 +185,8 @@ class RelevantFilesCoreTest {
         core.codeIntelligenceGateway = gateway;
         core.sourceRepository = new StubSourceRepository();
         core.sourceWebUrlBuilder = new SourceWebUrlBuilder();
+        core.insightCache = new InMemoryInsightCache();
+        core.insightCacheKeyFactory = new InsightCacheKeyFactory();
         return core;
     }
 
@@ -271,6 +293,20 @@ class RelevantFilesCoreTest {
             requests.add(request);
             if (failure != null) throw failure;
             return response;
+        }
+    }
+
+    private static final class InMemoryInsightCache extends InsightCache {
+        private final Map<String, Object> values = new HashMap<>();
+
+        @Override
+        public <T> Optional<T> get(String operation, String key, Class<T> valueType) {
+            return Optional.ofNullable(valueType.cast(values.get(key)));
+        }
+
+        @Override
+        public <T> void put(String operation, String key, T value, Class<T> valueType) {
+            values.put(key, value);
         }
     }
 }

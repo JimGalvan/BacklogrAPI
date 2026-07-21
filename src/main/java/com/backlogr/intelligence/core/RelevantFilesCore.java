@@ -3,6 +3,9 @@ package com.backlogr.intelligence.core;
 import com.backlogr.common.Result;
 import com.backlogr.intelligence.code.CodeIntelligenceContracts;
 import com.backlogr.intelligence.code.CodeIntelligenceGateway;
+import com.backlogr.intelligence.cache.InsightCache;
+import com.backlogr.intelligence.cache.InsightCacheConstants;
+import com.backlogr.intelligence.cache.InsightCacheKeyFactory;
 import com.backlogr.intelligence.domain.dto.RelevantFilesResponse;
 import com.backlogr.intelligence.domain.dto.RelevantFilesResponse.Grounding;
 import com.backlogr.intelligence.domain.dto.RelevantFilesResponse.RelevantFile;
@@ -48,10 +51,24 @@ public class RelevantFilesCore {
     @Inject
     SourceWebUrlBuilder sourceWebUrlBuilder;
 
+    @Inject
+    InsightCache insightCache;
+
+    @Inject
+    InsightCacheKeyFactory insightCacheKeyFactory;
+
     public Result<RelevantFilesResponse> getRelevantFiles(
             UUID userId,
             UUID workspaceId,
             String ticketKey) {
+        return getRelevantFiles(userId, workspaceId, ticketKey, false);
+    }
+
+    public Result<RelevantFilesResponse> getRelevantFiles(
+            UUID userId,
+            UUID workspaceId,
+            String ticketKey,
+            boolean refresh) {
         Result<TicketWithComments> ticketResult =
                 ticketCore.getTicketWithComments(userId, workspaceId, ticketKey);
         if (!ticketResult.isSuccess()) return ticketResult.asError();
@@ -62,18 +79,35 @@ public class RelevantFilesCore {
             return Result.ok(new RelevantFilesResponse(Grounding.TICKET, indexing, List.of(), List.of()));
         }
 
+        String ticketContext = ticketContentFormatter.formatTicket(ticketResult.getValue());
+        Map<UUID, Source> sourcesById = sourceRepository.findByWorkspaceId(workspaceId).stream()
+                .collect(Collectors.toMap(source -> source.id, Function.identity(), (first, second) -> first));
+        String cacheKey = relevantFilesCacheKey(
+                workspaceId, ticketResult.getValue(), ticketContext, sourceIds, sourcesById);
+        if (refresh) {
+            insightCache.recordBypass(InsightCacheConstants.RELEVANT_FILES, cacheKey);
+        } else {
+            var cached = insightCache.get(
+                    InsightCacheConstants.RELEVANT_FILES, cacheKey, RelevantFilesResponse.class);
+            if (cached.isPresent()) return Result.ok(cached.get());
+        }
+
         try {
             CodeIntelligenceContracts.RetrievalResponse retrieval = codeIntelligenceGateway.retrieve(
                     new CodeIntelligenceContracts.RetrievalRequest(
                             UUID.randomUUID(),
                             workspaceId,
                             sourceIds,
-                            ticketContentFormatter.formatTicket(ticketResult.getValue()),
+                            ticketContext,
                             RelevantFilesConstants.RETRIEVAL_MAX_CHUNKS,
                             RelevantFilesConstants.RETRIEVAL_MAX_CHARACTERS));
-            Map<UUID, Source> sourcesById = sourceRepository.findByWorkspaceId(workspaceId).stream()
-                    .collect(Collectors.toMap(source -> source.id, Function.identity(), (first, second) -> first));
-            return Result.ok(toResponse(retrieval, sourcesById));
+            RelevantFilesResponse response = toResponse(retrieval, sourcesById);
+            insightCache.put(
+                    InsightCacheConstants.RELEVANT_FILES,
+                    cacheKey,
+                    response,
+                    RelevantFilesResponse.class);
+            return Result.ok(response);
         } catch (RuntimeException exception) {
             logger.warnf(
                     "relevant_files_retrieval_failed workspace_id=%s ticket_key=%s selected_sources=%d failure=%s",
@@ -81,6 +115,30 @@ public class RelevantFilesCore {
             logger.debug("Relevant files retrieval failure", exception);
             return Result.internalError("Relevant files are temporarily unavailable.");
         }
+    }
+
+    private String relevantFilesCacheKey(
+            UUID workspaceId,
+            TicketWithComments ticket,
+            String ticketContext,
+            List<UUID> sourceIds,
+            Map<UUID, Source> sourcesById) {
+        List<String> parts = new ArrayList<>();
+        parts.add("contract:v1");
+        parts.add(ticketContext);
+        parts.add(Integer.toString(RelevantFilesConstants.RETRIEVAL_MAX_CHUNKS));
+        parts.add(Integer.toString(RelevantFilesConstants.RETRIEVAL_MAX_CHARACTERS));
+        for (UUID sourceId : sourceIds) {
+            Source source = sourcesById.get(sourceId);
+            parts.add("source-id:" + sourceId);
+            parts.add("source-state:" + (source == null ? "unknown" : source.status));
+            parts.add("source-revision:" + (source == null ? "unknown" : source.indexedRevision));
+        }
+        return insightCacheKeyFactory.create(
+                InsightCacheConstants.RELEVANT_FILES,
+                workspaceId,
+                ticket.ticket().id(),
+                parts);
     }
 
     private RelevantFilesResponse toResponse(

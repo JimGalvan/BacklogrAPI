@@ -4,9 +4,12 @@ import com.backlogr.common.Result;
 import com.backlogr.connections.domain.Provider;
 import com.backlogr.intelligence.code.CodeIntelligenceContracts;
 import com.backlogr.intelligence.code.CodeIntelligenceGateway;
+import com.backlogr.intelligence.cache.InsightCache;
+import com.backlogr.intelligence.cache.InsightCacheKeyFactory;
 import com.backlogr.intelligence.domain.AiContentPart;
 import com.backlogr.intelligence.domain.AiModelProvider;
 import com.backlogr.intelligence.domain.Prompt;
+import com.backlogr.intelligence.domain.SystemPromptConstants;
 import com.backlogr.intelligence.domain.dto.RefinementFindingsResponse;
 import com.backlogr.intelligence.observability.AiTelemetry;
 import com.backlogr.intelligence.providers.AiService;
@@ -32,6 +35,8 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -72,6 +77,39 @@ class AiCoreTest {
         String reviewerContext = userMessage(aiService.askedPrompts.get(1));
         assertTrue(reviewerContext.contains("First-pass findings to review"));
         assertTrue(reviewerContext.contains("Candidate: unresolved acceptance behavior"));
+    }
+
+    @Test
+    void reusesCachedRefinementAndAllowsExplicitRefresh() throws Exception {
+        StubAiService aiService = new StubAiService();
+        AiCore core = core(Result.ok(githubIssue()), Optional.of(aiService));
+
+        RefinementFindingsResponse first =
+                core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY);
+        RefinementFindingsResponse cached =
+                core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY);
+
+        assertEquals(first, cached);
+        assertEquals(2, aiService.askedPrompts.size());
+
+        core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY, true);
+
+        assertEquals(4, aiService.askedPrompts.size());
+    }
+
+    @Test
+    void cachesOnlyCompletedTldrOutputAndAllowsExplicitRefresh() throws Exception {
+        StubAiService aiService = new StubAiService();
+        aiService.streamOutput = "<tldr><p>Cached summary.</p></tldr>";
+        AiCore core = core(Result.ok(githubIssue()), Optional.of(aiService));
+
+        core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+        core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
+        assertEquals(1, aiService.streamedPrompts.size());
+
+        core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY, true)
+                .collect().asList().await().indefinitely();
+        assertEquals(2, aiService.streamedPrompts.size());
     }
 
     @Test
@@ -237,6 +275,8 @@ class AiCoreTest {
         core.aiServiceFactory = new StubAiServiceFactory(aiService);
         core.aiTelemetry = new AiTelemetry();
         core.refinementFindingsParser = new RefinementFindingsParser(new ObjectMapper());
+        core.insightCache = new InMemoryInsightCache();
+        core.insightCacheKeyFactory = new InsightCacheKeyFactory();
         core.aiModelProvider = AiModelProvider.GEMINI;
         return core;
     }
@@ -355,8 +395,10 @@ class AiCoreTest {
         }
 
         @Override
-        public List<UUID> selectedReadySourceIds(UUID workspaceId, String ticketKey) {
-            return sourceIds;
+        public List<ReadySource> selectedReadySources(UUID workspaceId, String ticketKey) {
+            return sourceIds.stream()
+                    .map(sourceId -> new ReadySource(sourceId, "test-revision"))
+                    .toList();
         }
     }
 
@@ -379,6 +421,7 @@ class AiCoreTest {
     private static final class StubAiService implements AiService {
         private final List<Prompt> askedPrompts = new ArrayList<>();
         private final List<Prompt> streamedPrompts = new ArrayList<>();
+        private String streamOutput = "model-output";
 
         @Override
         public boolean supports(AiModelProvider provider) {
@@ -398,7 +441,12 @@ class AiCoreTest {
         @Override
         public Uni<String> ask(Prompt prompt) {
             askedPrompts.add(prompt);
-            if (askedPrompts.size() == 1) {
+            String systemMessage = prompt.messages().stream()
+                    .filter(message -> "system".equals(message.role()))
+                    .findFirst()
+                    .orElseThrow()
+                    .content();
+            if (SystemPromptConstants.REFINEMENT_ANALYSIS.equals(systemMessage)) {
                 return Uni.createFrom().item("Candidate: unresolved acceptance behavior");
             }
             return Uni.createFrom().item("""
@@ -427,7 +475,21 @@ class AiCoreTest {
         @Override
         public Multi<String> stream(Prompt prompt) {
             streamedPrompts.add(prompt);
-            return Multi.createFrom().item("model-output");
+            return Multi.createFrom().item(streamOutput);
+        }
+    }
+
+    private static final class InMemoryInsightCache extends InsightCache {
+        private final Map<String, Object> values = new HashMap<>();
+
+        @Override
+        public <T> Optional<T> get(String operation, String key, Class<T> valueType) {
+            return Optional.ofNullable(valueType.cast(values.get(key)));
+        }
+
+        @Override
+        public <T> void put(String operation, String key, T value, Class<T> valueType) {
+            values.put(key, value);
         }
     }
 }

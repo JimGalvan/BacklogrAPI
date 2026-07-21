@@ -84,6 +84,12 @@ public class TicketContextCore extends BaseCore {
     }
 
     public List<UUID> selectedReadySourceIds(UUID workspaceId, String ticketKey) {
+        return selectedReadySources(workspaceId, ticketKey).stream()
+                .map(ReadySource::sourceId)
+                .toList();
+    }
+
+    public List<ReadySource> selectedReadySources(UUID workspaceId, String ticketKey) {
         Ticket ticket = ticketRepository.findByTicketKeyAndWorkspaceId(ticketKey, workspaceId).orElse(null);
         if (ticket == null) return List.of();
         Set<UUID> selectedIds = new LinkedHashSet<>(
@@ -91,8 +97,11 @@ public class TicketContextCore extends BaseCore {
         return sourceRepository.findByWorkspaceId(workspaceId).stream()
                 .filter(source -> selectedIds.contains(source.id))
                 .filter(source -> source.status == com.backlogr.sources.domain.SourceStatus.PROFILED)
-                .map(source -> source.id)
+                .map(source -> new ReadySource(source.id, source.indexedRevision))
                 .toList();
+    }
+
+    public record ReadySource(UUID sourceId, String revision) {
     }
 
     public boolean hasSelectedSourceStillIndexing(UUID workspaceId, String ticketKey) {

@@ -11,6 +11,8 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.DefaultValue;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 
 import org.eclipse.microprofile.openapi.annotations.Operation;
@@ -50,9 +52,10 @@ public class AiController extends BaseController {
     })
     public RefinementFindingsResponse runRefinementAnalysis(
             @PathParam("workspaceId") UUID workspaceId,
-            @PathParam("ticketKey")   String ticketKey) {
+            @PathParam("ticketKey")   String ticketKey,
+            @QueryParam("refresh") @DefaultValue("false") boolean refresh) {
         UUID userId = authenticatedUserId();
-        return aiCore.runRefinementAnalysis(userId, workspaceId, ticketKey);
+        return aiCore.runRefinementAnalysis(userId, workspaceId, ticketKey, refresh);
     }
 
     @GET
@@ -70,8 +73,9 @@ public class AiController extends BaseController {
     })
     public Multi<String> getTlDr(
             @PathParam("workspaceId") UUID workspaceId,
-            @PathParam("ticketKey")   String ticketKey) {
+            @PathParam("ticketKey")   String ticketKey,
+            @QueryParam("refresh") @DefaultValue("false") boolean refresh) {
         UUID userId = authenticatedUserId();
-        return aiCore.getTlDr(userId, workspaceId, ticketKey);
+        return aiCore.getTlDr(userId, workspaceId, ticketKey, refresh);
     }
 }

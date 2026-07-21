@@ -89,12 +89,19 @@ copy .env.example .env
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | Only if `AI_PROVIDER=GEMINI` | — / `gemini-2.5-flash` | Gemini access |
 | `CODE_INTELLIGENCE_URL` | No | `http://localhost:8000` | Code-intelligence service |
 | `CODE_INTELLIGENCE_SERVICE_SECRET` | Deployed only | `development-only-change-me` | See [below](#the-shared-service-secret) |
+| `INSIGHT_CACHE_ENABLED` | No | `false` | Reuses completed insight-tab responses |
+| `REDIS_URL` | When cache enabled | `redis://localhost:6379` | Same Redis deployment used by Code-themed |
+| `INSIGHT_CACHE_TTL_SECONDS` | No | `86400` | Completed insight cache lifetime |
 | `FRONTEND_URL` | No | `http://localhost:4200/` | OAuth redirect target |
 | `DB_URL` / `DB_USER` / `DB_PASSWORD` | Production only | — | PostgreSQL connection |
 | `JWT_PUBLIC_KEY` / `JWT_PRIVATE_KEY` | Production only | — | RSA PEM contents for signing |
 
 Local development needs none of the production rows: dev and test use a SQLite file and
 the RSA key pair checked in at `src/main/resources/{publicKey,privateKey}.pem`.
+
+For the optional insight cache, start Code-themed's Redis with
+`docker compose up -d redis`, set `INSIGHT_CACHE_ENABLED=true`, and restart this backend.
+The cache is fail-open: stopping Redis makes requests generate normally instead of failing.
 
 ### The shared service secret
 
