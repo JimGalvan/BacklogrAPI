@@ -163,6 +163,8 @@ class RelevantFilesCoreTest {
         core.ticketContextCore = new StubTicketContextCore(sourceIds);
         core.ticketContentFormatter = new TicketContentFormatter();
         core.codeIntelligenceGateway = gateway;
+        core.sourceRepository = new StubSourceRepository();
+        core.sourceWebUrlBuilder = new SourceWebUrlBuilder();
         return core;
     }
 
@@ -244,6 +246,13 @@ class RelevantFilesCoreTest {
         @Override
         public boolean hasSelectedSourceStillIndexing(UUID workspaceId, String ticketKey) {
             return indexing;
+        }
+    }
+
+    private static final class StubSourceRepository extends com.backlogr.sources.repository.SourceRepository {
+        @Override
+        public java.util.List<com.backlogr.sources.domain.Source> findByWorkspaceId(UUID workspaceId) {
+            return java.util.List.of();
         }
     }
 

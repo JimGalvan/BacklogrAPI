@@ -25,6 +25,7 @@ public record RelevantFilesResponse(
             String sourceName,
             String revision,
             String path,
+            String webUrl,
             List<RelevantMatch> matches) {
 
         public RelevantFile {
@@ -35,6 +36,7 @@ public record RelevantFilesResponse(
     public record RelevantMatch(
             Integer startLine,
             Integer endLine,
-            String excerpt) {
+            String excerpt,
+            String webUrl) {
     }
 }

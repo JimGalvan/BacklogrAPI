@@ -87,12 +87,23 @@ class RefinementFindingsParserTest {
     }
 
     @Test
-    void rejectsUnreadableModelOutput() {
+    void reportsTemporaryUnavailabilityWhenOutputHasNoJson() {
         WebApplicationException exception = assertThrows(
                 WebApplicationException.class,
                 () -> parser.parse("not json", Grounding.TICKET, ticket(), List.of(), 0));
 
-        assertEquals(502, exception.getResponse().getStatus());
+        assertEquals(503, exception.getResponse().getStatus());
+    }
+
+    @Test
+    void reportsTemporaryUnavailabilityWhenAProviderPassFallsBack() {
+        WebApplicationException exception = assertThrows(
+                WebApplicationException.class,
+                () -> parser.parse(
+                        "AI service is currently unavailable. Please try again later.",
+                        Grounding.TICKET, ticket(), List.of(), 0));
+
+        assertEquals(503, exception.getResponse().getStatus());
     }
 
     @Test

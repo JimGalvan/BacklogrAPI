@@ -162,11 +162,11 @@ public class RefinementFindingsParser {
     }
 
     private static String extractJsonObject(String raw) {
-        if (raw == null) throw new WebApplicationException("AI returned an empty refinement response.", 502);
-        int start = raw.indexOf('{');
-        int end = raw.lastIndexOf('}');
+        int start = raw == null ? -1 : raw.indexOf('{');
+        int end = raw == null ? -1 : raw.lastIndexOf('}');
         if (start < 0 || end <= start) {
-            throw new WebApplicationException("AI returned an unreadable refinement response.", 502);
+            throw new WebApplicationException(
+                    "Refinement is temporarily unavailable. Please try again.", 503);
         }
         return raw.substring(start, end + 1);
     }

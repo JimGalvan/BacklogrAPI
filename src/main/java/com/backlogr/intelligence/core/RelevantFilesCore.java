@@ -7,6 +7,8 @@ import com.backlogr.intelligence.domain.dto.RelevantFilesResponse;
 import com.backlogr.intelligence.domain.dto.RelevantFilesResponse.Grounding;
 import com.backlogr.intelligence.domain.dto.RelevantFilesResponse.RelevantFile;
 import com.backlogr.intelligence.domain.dto.RelevantFilesResponse.RelevantMatch;
+import com.backlogr.sources.domain.Source;
+import com.backlogr.sources.repository.SourceRepository;
 import com.backlogr.tickets.common.TicketContentFormatter;
 import com.backlogr.tickets.core.TicketContextCore;
 import com.backlogr.tickets.core.TicketCore;
@@ -20,6 +22,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @ApplicationScoped
 public class RelevantFilesCore {
@@ -37,6 +41,12 @@ public class RelevantFilesCore {
 
     @Inject
     CodeIntelligenceGateway codeIntelligenceGateway;
+
+    @Inject
+    SourceRepository sourceRepository;
+
+    @Inject
+    SourceWebUrlBuilder sourceWebUrlBuilder;
 
     public Result<RelevantFilesResponse> getRelevantFiles(
             UUID userId,
@@ -61,7 +71,9 @@ public class RelevantFilesCore {
                             ticketContentFormatter.formatTicket(ticketResult.getValue()),
                             RelevantFilesConstants.RETRIEVAL_MAX_CHUNKS,
                             RelevantFilesConstants.RETRIEVAL_MAX_CHARACTERS));
-            return Result.ok(toResponse(retrieval));
+            Map<UUID, Source> sourcesById = sourceRepository.findByWorkspaceId(workspaceId).stream()
+                    .collect(Collectors.toMap(source -> source.id, Function.identity(), (first, second) -> first));
+            return Result.ok(toResponse(retrieval, sourcesById));
         } catch (RuntimeException exception) {
             logger.warnf(
                     "relevant_files_retrieval_failed workspace_id=%s ticket_key=%s selected_sources=%d failure=%s",
@@ -71,7 +83,9 @@ public class RelevantFilesCore {
         }
     }
 
-    private RelevantFilesResponse toResponse(CodeIntelligenceContracts.RetrievalResponse retrieval) {
+    private RelevantFilesResponse toResponse(
+            CodeIntelligenceContracts.RetrievalResponse retrieval,
+            Map<UUID, Source> sourcesById) {
         List<CodeIntelligenceContracts.SourceReference> chunks =
                 retrieval == null || retrieval.chunks() == null ? List.of() : retrieval.chunks();
         Map<FileKey, FileAccumulator> files = new LinkedHashMap<>();
@@ -85,7 +99,8 @@ public class RelevantFilesCore {
             if (file == null) {
                 if (files.size() >= RelevantFilesConstants.MAX_FILES) continue;
                 file = new FileAccumulator(
-                        chunk.sourceId(), chunk.sourceName(), chunk.revision(), chunk.path());
+                        chunk.sourceId(), chunk.sourceName(), chunk.revision(), chunk.path(),
+                        sourcesById.get(chunk.sourceId()), sourceWebUrlBuilder);
                 files.put(key, file);
             }
             file.add(chunk);
@@ -115,13 +130,23 @@ public class RelevantFilesCore {
         private final String sourceName;
         private final String revision;
         private final String path;
+        private final Source source;
+        private final SourceWebUrlBuilder webUrlBuilder;
         private final List<RelevantMatch> matches = new ArrayList<>();
 
-        private FileAccumulator(UUID sourceId, String sourceName, String revision, String path) {
+        private FileAccumulator(
+                UUID sourceId,
+                String sourceName,
+                String revision,
+                String path,
+                Source source,
+                SourceWebUrlBuilder webUrlBuilder) {
             this.sourceId = sourceId;
             this.sourceName = sourceName;
             this.revision = revision;
             this.path = path;
+            this.source = source;
+            this.webUrlBuilder = webUrlBuilder;
         }
 
         private void add(CodeIntelligenceContracts.SourceReference chunk) {
@@ -131,12 +156,15 @@ public class RelevantFilesCore {
             }
             boolean duplicate = matches.stream().anyMatch(match -> match.excerpt().equals(chunk.text()));
             if (!duplicate) {
-                matches.add(new RelevantMatch(chunk.startLine(), chunk.endLine(), chunk.text()));
+                String matchUrl = webUrlBuilder.build(
+                        source, revision, path, chunk.startLine(), chunk.endLine());
+                matches.add(new RelevantMatch(chunk.startLine(), chunk.endLine(), chunk.text(), matchUrl));
             }
         }
 
         private RelevantFile toResponse() {
-            return new RelevantFile(sourceId, sourceName, revision, path, matches);
+            String fileUrl = webUrlBuilder.build(source, revision, path, null, null);
+            return new RelevantFile(sourceId, sourceName, revision, path, fileUrl, matches);
         }
     }
 }
