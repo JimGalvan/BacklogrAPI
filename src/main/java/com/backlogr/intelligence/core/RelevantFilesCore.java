@@ -19,6 +19,7 @@ import com.backlogr.tickets.domain.dto.TicketWithComments;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -57,6 +58,9 @@ public class RelevantFilesCore {
     @Inject
     InsightCacheKeyFactory insightCacheKeyFactory;
 
+    @ConfigProperty(name = "relevant-files.retrieval-version", defaultValue = "v2")
+    String retrievalVersion;
+
     public Result<RelevantFilesResponse> getRelevantFiles(
             UUID userId,
             UUID workspaceId,
@@ -79,11 +83,24 @@ public class RelevantFilesCore {
             return Result.ok(new RelevantFilesResponse(Grounding.TICKET, indexing, List.of(), List.of()));
         }
 
-        String ticketContext = ticketContentFormatter.formatTicket(ticketResult.getValue());
+        TicketWithComments ticketWithComments = ticketResult.getValue();
+        String legacyTicketContext = ticketContentFormatter.formatTicket(ticketWithComments);
+        CodeIntelligenceContracts.FileDiscoveryTicketContext v2TicketContext =
+                fileDiscoveryTicketContext(ticketWithComments);
+        String v2Query = fileDiscoveryQuery(v2TicketContext);
+        boolean useV1Rollback = useV1Rollback();
+        String retrievalContext = useV1Rollback ? legacyTicketContext : v2Query;
         Map<UUID, Source> sourcesById = sourceRepository.findByWorkspaceId(workspaceId).stream()
                 .collect(Collectors.toMap(source -> source.id, Function.identity(), (first, second) -> first));
         String cacheKey = relevantFilesCacheKey(
-                workspaceId, ticketResult.getValue(), ticketContext, sourceIds, sourcesById);
+                workspaceId,
+                ticketWithComments,
+                retrievalContext,
+                sourceIds,
+                sourcesById,
+                useV1Rollback
+                        ? RelevantFilesConstants.CACHE_CONTRACT_V1
+                        : RelevantFilesConstants.CACHE_CONTRACT_V2);
         if (refresh) {
             insightCache.recordBypass(InsightCacheConstants.RELEVANT_FILES, cacheKey);
         } else {
@@ -93,14 +110,27 @@ public class RelevantFilesCore {
         }
 
         try {
-            CodeIntelligenceContracts.RetrievalResponse retrieval = codeIntelligenceGateway.retrieveFiles(
-                    new CodeIntelligenceContracts.FileDiscoveryRequest(
+            CodeIntelligenceContracts.RetrievalResponse retrieval;
+            if (useV1Rollback) {
+                retrieval = codeIntelligenceGateway.retrieve(
+                        new CodeIntelligenceContracts.RetrievalRequest(
                             UUID.randomUUID(),
                             workspaceId,
                             sourceIds,
-                            ticketContext,
+                            legacyTicketContext,
                             RelevantFilesConstants.RETRIEVAL_MAX_CHUNKS,
                             RelevantFilesConstants.RETRIEVAL_MAX_CHARACTERS));
+            } else {
+                retrieval = codeIntelligenceGateway.retrieveFiles(
+                        new CodeIntelligenceContracts.FileDiscoveryRequest(
+                                UUID.randomUUID(),
+                                workspaceId,
+                                sourceIds,
+                                v2Query,
+                                RelevantFilesConstants.RETRIEVAL_MAX_CHUNKS,
+                                RelevantFilesConstants.RETRIEVAL_MAX_CHARACTERS,
+                                v2TicketContext));
+            }
             RelevantFilesResponse response = toResponse(retrieval, sourcesById);
             insightCache.put(
                     InsightCacheConstants.RELEVANT_FILES,
@@ -117,14 +147,53 @@ public class RelevantFilesCore {
         }
     }
 
+    private boolean useV1Rollback() {
+        return RelevantFilesConstants.RETRIEVAL_VERSION_V1.equalsIgnoreCase(retrievalVersion);
+    }
+
+    private CodeIntelligenceContracts.FileDiscoveryTicketContext fileDiscoveryTicketContext(
+            TicketWithComments ticketWithComments) {
+        var ticket = ticketWithComments.ticket();
+        List<String> comments = ticketWithComments.comments() == null
+                ? List.of()
+                : ticketWithComments.comments().stream()
+                        .map(comment -> ticketContentFormatter.extractText(comment.body()).strip())
+                        .filter(body -> !body.isBlank())
+                        .toList();
+        return new CodeIntelligenceContracts.FileDiscoveryTicketContext(
+                ticket.title(),
+                ticketContentFormatter.extractText(ticket.description()).strip(),
+                ticket.tags() == null ? List.of() : ticket.tags(),
+                comments);
+    }
+
+    private static String fileDiscoveryQuery(
+            CodeIntelligenceContracts.FileDiscoveryTicketContext context) {
+        List<String> sections = new ArrayList<>();
+        if (context.title() != null && !context.title().isBlank()) {
+            sections.add("Title:\n" + context.title().strip());
+        }
+        if (context.tags() != null && !context.tags().isEmpty()) {
+            sections.add("Tags:\n" + String.join(", ", context.tags()));
+        }
+        if (context.description() != null && !context.description().isBlank()) {
+            sections.add("Description:\n" + context.description().strip());
+        }
+        if (context.comments() != null && !context.comments().isEmpty()) {
+            sections.add("Comments:\n" + String.join("\n", context.comments()));
+        }
+        return String.join("\n\n", sections);
+    }
+
     private String relevantFilesCacheKey(
             UUID workspaceId,
             TicketWithComments ticket,
             String ticketContext,
             List<UUID> sourceIds,
-            Map<UUID, Source> sourcesById) {
+            Map<UUID, Source> sourcesById,
+            String cacheContract) {
         List<String> parts = new ArrayList<>();
-        parts.add(RelevantFilesConstants.CACHE_CONTRACT);
+        parts.add(cacheContract);
         parts.add(ticketContext);
         parts.add(Integer.toString(RelevantFilesConstants.RETRIEVAL_MAX_CHUNKS));
         parts.add(Integer.toString(RelevantFilesConstants.RETRIEVAL_MAX_CHARACTERS));

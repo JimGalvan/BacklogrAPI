@@ -58,7 +58,12 @@ class CodeIntelligenceGatewayTest {
                 List.of(UUID.randomUUID()),
                 "Ticket title and description",
                 20,
-                40_000);
+                40_000,
+                new CodeIntelligenceContracts.FileDiscoveryTicketContext(
+                        "Ticket title",
+                        "Ticket description",
+                        List.of("mvp"),
+                        List.of("Check SourceCore.java")));
 
         gateway.retrieveFiles(request);
 

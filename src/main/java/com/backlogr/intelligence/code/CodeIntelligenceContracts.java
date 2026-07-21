@@ -67,7 +67,14 @@ public final class CodeIntelligenceContracts {
             List<UUID> sourceIds,
             String query,
             int maxChunks,
-            int maxCharacters) {}
+            int maxCharacters,
+            FileDiscoveryTicketContext ticketContext) {}
+
+    public record FileDiscoveryTicketContext(
+            String title,
+            String description,
+            List<String> tags,
+            List<String> comments) {}
 
     public record SourceProfile(
             UUID workspaceId,

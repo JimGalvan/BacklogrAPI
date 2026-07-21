@@ -52,6 +52,7 @@ src/main/resources/privateKey.pem
 !/docs/MILESTONE_2_CODE_GROUNDED_AI.md
 !/docs/MILESTONE_3_REFINEMENT_FINDINGS_AND_RELEVANT_FILES.md
 !/docs/MILESTONE_4_INSIGHT_CACHE.md
+!/docs/RELEVANT_FILES_V2_ROLLOUT_AND_ROLLBACK.md
 !/docs/setup.md
 /backlogr-dev.pre-nullable-credentials.db
 /github-private-key.pem

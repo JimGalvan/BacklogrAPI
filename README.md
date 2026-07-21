@@ -78,6 +78,12 @@ Relevant Files shows the indexed files and excerpts retrieved for the current ti
 Source-file evidence in a refinement finding can take the reviewer directly to the
 matching excerpt, making code-related conclusions inspectable instead of opaque.
 
+Its isolated v2 retrieval favors implementation files in the modules closest to the
+ticket while keeping a small allowance for tests, fixtures, and documentation. File
+paths named in the title, description, or comments are pinned as direct evidence. The
+legacy v1 index remains available as an operational rollback; see the
+[Relevant Files v2 rollout and rollback plan](docs/RELEVANT_FILES_V2_ROLLOUT_AND_ROLLBACK.md).
+
 ## Example refinement finding
 
 The following shortened example illustrates the structure returned by Backlogr:

@@ -73,10 +73,33 @@ class RelevantFilesCoreTest {
         assertEquals(List.of(SOURCE_ID), request.sourceIds());
         assertEquals(RelevantFilesConstants.RETRIEVAL_MAX_CHUNKS, request.maxChunks());
         assertEquals(RelevantFilesConstants.RETRIEVAL_MAX_CHARACTERS, request.maxCharacters());
-        assertTrue(request.query().contains("Ticket title: Relevant files"));
-        assertTrue(request.query().contains("id=9001"));
-        assertTrue(request.query().contains("email=reviewer@example.com"));
+        assertTrue(request.query().contains("Title:\nRelevant files"));
+        assertEquals("Relevant files", request.ticketContext().title());
+        assertEquals(
+                List.of("The viewer should use selected sources."),
+                request.ticketContext().comments());
+        assertFalse(request.query().contains("id=9001"));
+        assertFalse(request.query().contains("reviewer@example.com"));
         assertFalse(request.query().contains("Provider: GITHUB"));
+    }
+
+    @Test
+    void usesUnchangedV1ContractWhenRollbackIsEnabled() {
+        StubGateway gateway = new StubGateway(new CodeIntelligenceContracts.RetrievalResponse(
+                UUID.randomUUID(), WORKSPACE_ID, List.of(),
+                List.of(reference(SOURCE_ID, "src/legacy.java", "legacy excerpt", 1, 2)),
+                List.of()));
+        RelevantFilesCore core = core(Result.ok(ticket()), List.of(SOURCE_ID), gateway);
+        core.retrievalVersion = RelevantFilesConstants.RETRIEVAL_VERSION_V1;
+
+        RelevantFilesResponse response =
+                core.getRelevantFiles(USER_ID, WORKSPACE_ID, TICKET_KEY).getValue();
+
+        assertEquals("src/legacy.java", response.files().getFirst().path());
+        assertTrue(gateway.requests.isEmpty());
+        assertEquals(1, gateway.legacyRequests.size());
+        assertTrue(gateway.legacyRequests.getFirst().query().contains("id=9001"));
+        assertTrue(gateway.legacyRequests.getFirst().query().contains("reviewer@example.com"));
     }
 
     @Test
@@ -174,6 +197,21 @@ class RelevantFilesCoreTest {
         assertEquals(2, gateway.requests.size());
     }
 
+    @Test
+    void switchingToV1RollbackDoesNotReuseTheV2CacheEntry() {
+        StubGateway gateway = new StubGateway(new CodeIntelligenceContracts.RetrievalResponse(
+                UUID.randomUUID(), WORKSPACE_ID, List.of(),
+                List.of(reference(SOURCE_ID, "src/first.java", "excerpt", 1, 2)), List.of()));
+        RelevantFilesCore core = core(Result.ok(ticket()), List.of(SOURCE_ID), gateway);
+
+        core.getRelevantFiles(USER_ID, WORKSPACE_ID, TICKET_KEY);
+        core.retrievalVersion = RelevantFilesConstants.RETRIEVAL_VERSION_V1;
+        core.getRelevantFiles(USER_ID, WORKSPACE_ID, TICKET_KEY);
+
+        assertEquals(1, gateway.requests.size());
+        assertEquals(1, gateway.legacyRequests.size());
+    }
+
     private RelevantFilesCore core(
             Result<TicketWithComments> ticketResult,
             List<UUID> sourceIds,
@@ -187,6 +225,7 @@ class RelevantFilesCoreTest {
         core.sourceWebUrlBuilder = new SourceWebUrlBuilder();
         core.insightCache = new InMemoryInsightCache();
         core.insightCacheKeyFactory = new InsightCacheKeyFactory();
+        core.retrievalVersion = RelevantFilesConstants.RETRIEVAL_VERSION_V2;
         return core;
     }
 
@@ -281,6 +320,7 @@ class RelevantFilesCoreTest {
     private static final class StubGateway extends CodeIntelligenceGateway {
         private final CodeIntelligenceContracts.RetrievalResponse response;
         private final List<CodeIntelligenceContracts.FileDiscoveryRequest> requests = new ArrayList<>();
+        private final List<CodeIntelligenceContracts.RetrievalRequest> legacyRequests = new ArrayList<>();
         private RuntimeException failure;
 
         private StubGateway(CodeIntelligenceContracts.RetrievalResponse response) {
@@ -291,6 +331,14 @@ class RelevantFilesCoreTest {
         public CodeIntelligenceContracts.RetrievalResponse retrieveFiles(
                 CodeIntelligenceContracts.FileDiscoveryRequest request) {
             requests.add(request);
+            if (failure != null) throw failure;
+            return response;
+        }
+
+        @Override
+        public CodeIntelligenceContracts.RetrievalResponse retrieve(
+                CodeIntelligenceContracts.RetrievalRequest request) {
+            legacyRequests.add(request);
             if (failure != null) throw failure;
             return response;
         }
