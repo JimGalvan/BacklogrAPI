@@ -1,183 +1,273 @@
-# Backlogr Backend
+# Backlogr
 
-Quarkus (Java 21) REST API behind Backlogr. It owns workspaces, tickets, provider
-connections and authentication, and it produces the AI ticket insights — TL;DR, test
-cases, and refinement analysis — streamed to the frontend as Server-Sent Events.
+**AI-assisted backlog refinement grounded in tickets, screenshots, comments, and source code.**
 
-## How it fits together
+Backlogr helps development teams discover missing requirements, ambiguous behavior, edge
+cases, and likely implementation impact before work begins. It turns a GitHub issue and
+an indexed repository into concise summaries, structured refinement findings, and the
+source files that support them.
 
+Built for **OpenAI Build Week 2026** in the **Developer Tools** category.
+
+**[Live demo](https://backlogrweb-production.up.railway.app/)** · **[Demo video](https://www.youtube.com/watch?v=I5hB2ElFFtA)**
+
+> Judges: use the hosted URL and credentials supplied in the private Devpost testing
+> instructions. The prepared account contains imported Excalidraw tickets, an indexed
+> Excalidraw repository, and an authorized GitHub connection.
+
+## Repositories
+
+Backlogr is built as three cooperating services:
+
+| Repository | Purpose |
+|---|---|
+| [BacklogrWeb](https://github.com/JimGalvan/BacklogrWeb) | Angular web application and review interface |
+| [BacklogrAPI](https://github.com/JimGalvan/BacklogrAPI) | Quarkus API, authentication, GitHub integration, and AI orchestration (this repository) |
+| [Code-themed](https://github.com/JimGalvan/Code-themed) | FastAPI repository indexing and semantic code retrieval service |
+
+## The problem
+
+Software tickets often describe the desired outcome without capturing edge cases,
+affected components, technical constraints, or testable acceptance criteria. Developers,
+QA engineers, and product owners compensate by searching repositories and resolving
+ambiguities during refinement—or after implementation has already started.
+
+That late discovery creates rework, delays, and missed behavior. Backlogr moves the
+investigation earlier by reviewing each ticket against its comments, screenshots, and
+the code that is most relevant to the proposed change.
+
+## How it works
+
+1. Connect a GitHub account and select a repository.
+2. Import a GitHub issue into a Backlogr workspace.
+3. Backlogr profiles and indexes the repository.
+4. Select the indexed Source as context for the ticket.
+5. Backlogr retrieves the files and excerpts most relevant to that ticket.
+6. GPT-5.6 analyzes the ticket, comments, screenshots, repository profile, and retrieved
+   excerpts.
+7. Review the TL;DR, structured refinement findings, their evidence, and the relevant
+   files before updating the ticket.
+
+## Current MVP features
+
+### Indexed repository Sources
+
+A GitHub repository can be added to a workspace as a reusable Source. Backlogr profiles
+its purpose and architecture, indexes its files, and exposes indexing status so the team
+knows when code-grounded analysis is ready.
+
+### Ticket TL;DR
+
+The TL;DR condenses the ticket, screenshots, comments, and selected code context into a
+fast briefing. Grounding metadata makes it clear whether the result used ticket context
+only or ticket and repository context.
+
+### Refinement Findings
+
+Backlogr produces zero to five atomic findings ordered by likely implementation impact.
+Each finding includes a category, the specific gap, validated evidence, the decision the
+team needs to make, the smallest useful ticket change, and a verification rule.
+
+The fixed finding categories cover missing acceptance criteria, ambiguous behavior,
+contradictions, edge cases, data or migration behavior, API compatibility, scope or
+dependency gaps, and testability gaps.
+
+### Relevant Files
+
+Relevant Files shows the indexed files and excerpts retrieved for the current ticket.
+Source-file evidence in a refinement finding can take the reviewer directly to the
+matching excerpt, making code-related conclusions inspectable instead of opaque.
+
+## Example refinement finding
+
+The following shortened example illustrates the structure returned by Backlogr:
+
+> **Existing survey data behavior is undefined**
+>
+> The ticket removes Surveys without specifying what happens to existing records.
+>
+> **Evidence:** the ticket description and the indexed Survey model.
+>
+> **Decision needed:** Should existing records be retained, hidden, or deleted?
+>
+> **Suggested clarification:** Specify the expected behavior for existing Survey and
+> SurveyResponse records.
+>
+> **Verification:** The ticket explicitly defines retention and existing URL behavior.
+
+Backlogr does not invent an answer to an unresolved product decision. It asks the team
+for the missing decision and only proposes an acceptance criterion when the available
+evidence already establishes the intended behavior.
+
+## How GPT-5.6 is used
+
+GPT-5.6 runs in two parts of the product:
+
+- The Python service builds a structured repository profile during indexing.
+- The backend analyzes ticket content together with the selected repository profile and
+  retrieved code excerpts to generate summaries and refinement findings.
+
+Several constraints make the output more reliable:
+
+- analysis is limited to the ticket and context Backlogr actually retrieved;
+- code-related findings must reference a selected Source and a validated indexed path;
+- ticket text, comments, images, source profiles, and source files are labeled as
+  distinct evidence types;
+- refinement uses an analysis pass followed by a reviewer pass;
+- unsupported evidence is removed before a finding reaches the UI;
+- unresolved decisions become clarifying questions rather than invented requirements;
+- the response follows a fixed schema and may return no findings when evidence is
+  insufficient.
+
+The default submitted configuration uses `gpt-5.6-terra` with low reasoning effort.
+
+## How Codex accelerated development
+
+Backlogr began as a project I designed and partially implemented before Build Week. I
+already understood the product and its initial foundation; before continuing development,
+I gave Codex access to the three existing services so it could inspect the architecture,
+understand the codebase, and document the project's current state.
+
+From there, I worked with GPT-5.6 through Codex as an implementation and review partner.
+It helped plan the remaining work in milestones, implement and refactor features, write
+tests, connect the Java backend to the Python indexing service, build relevant-context
+retrieval, integrate GPT-5.6 structured outputs, and diagnose integrations such as
+GitHub, Redis, and Railway deployment.
+
+Codex also helped turn product decisions into working contracts across all three
+repositories. Important decisions included:
+
+- replacing a long general refinement report with atomic, reviewable findings;
+- replacing automated test-case generation in the MVP interface with Relevant Files;
+- requiring validated evidence for every displayed refinement finding;
+- separating direct ticket evidence, repository evidence, and model inference;
+- adding a viewer that connects a code-grounded finding to the retrieved file excerpt;
+- allowing ticket-only analysis when repository context is unavailable rather than
+  blocking the whole workflow.
+
+After each phase, I reviewed the implementation, made my own adjustments and refactors,
+and tested the completed workflows end to end. Product and architecture decisions were
+reviewed and validated manually; generated changes were not accepted automatically.
+
+## Architecture
+
+```text
+GitHub repository + issue
+          |
+          v
+Angular web app (:4200)
+          |
+       REST + SSE
+          v
+Quarkus API (:8080) ---- PostgreSQL (production) / SQLite (local)
+          |
+     internal REST
+          v
+FastAPI code intelligence (:8000)
+          |---- Voyage AI embeddings
+          |---- ChromaDB code index
+          |---- Redis cache
+          `---- SQLite job/profile state
+          |
+          v
+GPT-5.6 analysis -> structured findings, TL;DR, and relevant evidence
 ```
-Angular frontend (:4200)
-        │  REST + SSE
-This service, Quarkus (:8080)
-        ├── PostgreSQL (prod) / SQLite file (local)
-        ├── GitHub App          — sign-in and repository access
-        ├── OpenAI              — ticket insights
-        └── Code intelligence service (:8000) — code context for prompts
-```
 
-Running all three services together for the first time? Start with
-[docs/SETUP.md](docs/SETUP.md), which covers the accounts to create and the start order.
+| Layer | Technology |
+|---|---|
+| Web | Angular 21, TypeScript 5.9, RxJS |
+| Application API | Java 21, Quarkus, Hibernate ORM/Panache, Flyway, SmallRye JWT |
+| Code intelligence | Python 3.12+, FastAPI, ChromaDB, Redis |
+| Databases | PostgreSQL in production; SQLite for local API and index-job state |
+| Repository integration | GitHub App API and webhooks |
+| AI | OpenAI API, GPT-5.6, Voyage AI embeddings |
+| Deployment | Railway |
 
-When a ticket analysis runs, this service loads the ticket and its comments, asks the
-code-intelligence service for relevant code excerpts, and sends the combined context to
-the model. If the code-intelligence service is unreachable the analysis still runs, just
-without code grounding.
+## Fastest judge flow
 
-## Required accounts
+1. Open the hosted Backlogr application from the Devpost submission.
+2. Sign in with the credentials in Devpost's private testing instructions.
+3. Open the workspace containing the Excalidraw sample.
+4. Open one of the imported Excalidraw tickets.
+5. Review the selected, indexed Excalidraw Source.
+6. Open **Summary** to see a TL;DR briefing grounded in the available context.
+7. Open **Refinement Findings** and run or inspect the evidence-backed findings.
+8. Open **Relevant Files**, expand a result, and inspect the retrieved code excerpt.
 
-| Account | Used for | Where to get it |
-|---|---|---|
-| **OpenAI** | Ticket insights (recommended model: `gpt-5.6-terra`, low reasoning — cheap and fast) | https://platform.openai.com → API keys |
-| **GitHub App** | User sign-in and reading connected repositories | See below |
+## Run locally
 
-Google Gemini works as an alternative (`AI_PROVIDER=GEMINI` + `GEMINI_API_KEY`).
+Backlogr requires all three repositories for the complete code-grounded workflow. The
+full prerequisites, environment variables, GitHub App configuration, commands, start
+order, verification steps, and Railway notes are in [docs/setup.md](docs/setup.md).
 
-### Creating the GitHub App
-
-1. GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**.
-2. **Homepage URL**: `http://localhost:4200`.
-3. **Callback URL**: `http://localhost:8080/api/v1/connections/authorization/callback`.
-4. Enable **Request user authorization (OAuth) during installation**.
-5. **Repository permissions**: `Contents: Read-only`, `Metadata: Read-only`,
-   `Issues: Read & write`.
-6. Create the app, then note the **App ID**, **Client ID**, and the app **slug** (the
-   name in its URL). Generate a **client secret** and a **private key** (downloads a
-   `.pem`), and set a **webhook secret**.
-
-Put the values in `.env` (see below). For the private key, save the downloaded `.pem` as
-`github-private-key.pem` in the repository root and run:
+The short version is:
 
 ```powershell
-.\setup\configure-github-private-key.bat
-```
+# 1. Code intelligence (from Code-themed) — needs VOYAGE_API_KEY and OPENAI_API_KEY
+copy .env.example .env   # then add the two keys
+docker compose up --build -d
 
-To use a key stored elsewhere, pass its path:
-
-```powershell
-.\setup\configure-github-private-key.bat "C:\Users\you\Downloads\backlogr-dev.pem"
-```
-
-The helper does two things `.env` requires: it collapses the PEM onto a single line with
-escaped newlines, and it converts the key from PKCS#1 to PKCS#8. GitHub issues PKCS#1
-keys (`-----BEGIN RSA PRIVATE KEY-----`), which this backend cannot decode — an
-unconverted key fails at sign-in with `Unable to decode key`. Conversion needs `openssl`
-on your PATH (Git for Windows includes it). Restart the backend afterwards.
-
-Railway variables support real multiline values, so the PEM can be pasted there directly
-— but it still has to be a **PKCS#8** key.
-
-## Environment variables
-
-```powershell
+# 2. Backend (from this repository)
 copy .env.example .env
-```
-
-| Variable | Required | Default | Purpose |
-|---|---|---|---|
-| `OPENAI_API_KEY` | **Yes** | — | Ticket insights |
-| `GITHUB_APP_ID` | **Yes** | — | GitHub App identifier |
-| `GITHUB_APP_SLUG` | **Yes** | `backlogr` | App slug, used to build install URLs |
-| `GITHUB_APP_CLIENT_ID` | **Yes** | — | OAuth client id |
-| `GITHUB_APP_CLIENT_SECRET` | **Yes** | — | OAuth client secret |
-| `GITHUB_APP_PRIVATE_KEY` | **Yes** | — | PKCS#8 PEM, single line (use the helper) |
-| `GITHUB_APP_WEBHOOK_SECRET` | **Yes** | `development-webhook-secret` | Verifies GitHub webhooks |
-| `AUTHORIZATION_STATE_SECRET` | **Yes** | `development-only-change-me` | Signs the OAuth state parameter |
-| `AI_PROVIDER` | No | `OPENAI` | `OPENAI` or `GEMINI` |
-| `OPENAI_MODEL` | No | `gpt-5.6-terra` | Insight model |
-| `OPENAI_REASONING_EFFORT` | No | `low` | Keep `low` for cost |
-| `GEMINI_API_KEY` / `GEMINI_MODEL` | Only if `AI_PROVIDER=GEMINI` | — / `gemini-2.5-flash` | Gemini access |
-| `CODE_INTELLIGENCE_URL` | No | `http://localhost:8000` | Code-intelligence service |
-| `CODE_INTELLIGENCE_SERVICE_SECRET` | Deployed only | `development-only-change-me` | See [below](#the-shared-service-secret) |
-| `INSIGHT_CACHE_ENABLED` | No | `false` | Reuses completed insight-tab responses |
-| `REDIS_URL` | When cache enabled | `redis://localhost:6379` | Same Redis deployment used by Code-themed |
-| `INSIGHT_CACHE_TTL_SECONDS` | No | `86400` | Completed insight cache lifetime |
-| `FRONTEND_URL` | No | `http://localhost:4200/` | OAuth redirect target |
-| `DB_URL` / `DB_USER` / `DB_PASSWORD` | Production only | — | PostgreSQL connection |
-| `JWT_PUBLIC_KEY` / `JWT_PRIVATE_KEY` | Production only | — | RSA PEM contents for signing |
-
-Local development needs none of the production rows: dev and test use a SQLite file and
-the RSA key pair checked in at `src/main/resources/{publicKey,privateKey}.pem`.
-
-For the optional insight cache, start Code-themed's Redis with
-`docker compose up -d redis`, set `INSIGHT_CACHE_ENABLED=true`, and restart this backend.
-The cache is fail-open: stopping Redis makes requests generate normally instead of failing.
-
-### The shared service secret
-
-`CODE_INTELLIGENCE_SERVICE_SECRET` is the bearer token this backend sends to the
-code-intelligence service, which has no user accounts of its own — the secret is what
-stops anyone who can reach that service from indexing repositories or reading your code
-context. Both sides must hold the identical value.
-
-**Locally you can skip it.** Both default to `development-only-change-me`, so they
-already agree.
-
-**When deploying, set a real one** on both services. Generate a value:
-
-```powershell
-[Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }))
-```
-
-A mismatch makes every code-context call fail with `401`. That is not fatal — analyses
-fall back to ticket-only context — so it shows up as insights that quietly stop
-referencing your code rather than as an obvious error.
-
-## Run it
-
-```powershell
 .\gradlew quarkusDev
+
+# 3. Frontend (from BacklogrWeb)
+npm install
+npm start
 ```
 
-The API is then on http://localhost:8080. Dev mode watches for changes, and the Quarkus
-Dev UI is at http://localhost:8080/q/dev/.
+Then open `http://localhost:4200`. The backend health endpoint is
+`http://localhost:8080/q/health`; the code-intelligence health endpoint is
+`http://localhost:8000/health`.
 
-Build a runnable jar:
+## Supported platforms and MVP limitations
 
-```powershell
-.\gradlew build
-java -jar build\quarkus-app\quarkus-run.jar
-```
+- GitHub repositories and GitHub issues are the supported provider flow for this
+  submission.
+- The prepared experience targets modern desktop browsers.
+- Jira, Linear, Azure DevOps, and Figma workflows are not part of the submitted MVP.
+- Automated QA or test-case generation is outside the current MVP interface.
+- Branch selection is not yet supported; a repository is indexed from its default branch.
+- Backlogr currently grounds analysis in a single code repository Source. Many context
+  Sources that would strengthen refinement are not yet supported—among them similar or
+  related tickets, pull requests, design files, requirements documents, and videos for
+  ticket analysis. Broadening the set of Sources is a primary direction for improving
+  finding quality.
+- Large repositories require additional profiling and indexing time.
+- Analysis quality depends on the information present in the ticket, comments,
+  screenshots, and retrieved repository context.
+- Relevant-file retrieval is bounded and may not surface every affected file.
+- Findings are recommendations for team review, not a guarantee of complete scope.
 
-## Smoke test
+## Privacy and security
 
-```powershell
-curl http://localhost:8080/q/health
-```
+- Private repositories are supported only when the installed GitHub App has access.
+- GitHub App credentials and OpenAI/Voyage keys are supplied through environment
+  variables and must never be committed.
+- The browser calls only the authenticated Quarkus API; the Python service is protected
+  by a shared backend-to-backend bearer secret.
+- Repository files are read for profiling and indexing. Chunks and embeddings are stored
+  in the code-intelligence service's ChromaDB index; profiles and job state are stored in
+  its SQLite database; Redis stores operational cache entries.
+- Only the bounded repository profile and retrieved excerpts selected for an insight are
+  sent to GPT-5.6 with the ticket context—not the entire repository in each request.
+- Removing a Source from the current MVP removes its Backlogr metadata, but does not yet
+  automatically purge the corresponding code-intelligence index. Do not connect a
+  repository whose retention requirements are incompatible with that limitation.
 
-Expected: a JSON body with `"status": "UP"`. The OpenAPI/Swagger UI is at
-http://localhost:8080/q/swagger-ui.
+## Project documentation
 
-Once the frontend is running and you have signed in with GitHub, the full path is:
-open a ticket → **Insights** → **Refinement** → **Run**. Tokens stream in as the model
-generates them.
+- [Local setup and deployment](docs/setup.md)
+- [Architecture](docs/ARCHITECTURE.md)
 
-## Running the tests
+## Build Week submission
 
-```powershell
-.\gradlew test
-```
+Built by [Jim Galvan](https://github.com/JimGalvan) for **OpenAI Build Week 2026**.
 
-Tests use a throwaway SQLite database (`backlogr-test.db`) recreated on each run.
+- Category: **Developer Tools**
+- Built with: **GPT-5.6**, **Codex**, and the **OpenAI API**
+- Codex `/feedback` Session ID: `019f772e-decb-7941-96c0-50d486bcca94`
 
-## Deploying to Railway
+## License
 
-1. New service → deploy from this repository. Railway reads `railway.toml`, which builds
-   the `Dockerfile` and health-checks `/q/health`.
-2. Add a **Railway PostgreSQL** database, then set the datasource variables using
-   Railway's variable references so they track the database automatically:
-   - `DB_URL` = `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`
-   - `DB_USER` = `${{Postgres.PGUSER}}`
-   - `DB_PASSWORD` = `${{Postgres.PGPASSWORD}}`
-
-   Note the `jdbc:` prefix — Railway's own `DATABASE_URL` is a `postgresql://` URL and
-   cannot be used directly. Flyway migrates the schema on first start.
-3. Set `JWT_PUBLIC_KEY` and `JWT_PRIVATE_KEY` to the contents of an RSA key pair. To
-   reuse the development pair, paste the contents of
-   `src/main/resources/publicKey.pem` and `privateKey.pem`; generate a fresh pair for
-   anything long-lived.
-4. Set `OPENAI_API_KEY`, all `GITHUB_APP_*` values, `AUTHORIZATION_STATE_SECRET`,
-   `FRONTEND_URL` (your deployed frontend), `CODE_INTELLIGENCE_URL` (the deployed
-   code-intelligence service) and a matching `CODE_INTELLIGENCE_SERVICE_SECRET`.
-5. Update the GitHub App's callback URL to
-   `https://<your-backend>.up.railway.app/api/v1/connections/authorization/callback`.
+Released under the [MIT License](LICENSE).
