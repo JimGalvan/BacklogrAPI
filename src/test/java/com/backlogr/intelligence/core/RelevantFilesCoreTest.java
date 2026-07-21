@@ -43,7 +43,7 @@ class RelevantFilesCoreTest {
         chunks.add(reference(SOURCE_ID, "src/first.java", "first excerpt", 10, 18));
         chunks.add(reference(SOURCE_ID, "src/first.java", "second excerpt", 30, 38));
         chunks.add(reference(SOURCE_ID, "src/first.java", "second excerpt", 30, 38));
-        for (int number = 2; number <= 9; number++) {
+        for (int number = 2; number <= 11; number++) {
             chunks.add(reference(
                     UUID.randomUUID(),
                     "src/file-" + number + ".java",
@@ -61,14 +61,14 @@ class RelevantFilesCoreTest {
         assertTrue(result.isSuccess());
         RelevantFilesResponse response = result.getValue();
         assertEquals(RelevantFilesResponse.Grounding.TICKET_AND_CODE, response.grounding());
-        assertEquals(8, response.files().size());
+        assertEquals(10, response.files().size());
         assertEquals("src/first.java", response.files().getFirst().path());
         assertEquals(2, response.files().getFirst().matches().size());
         assertEquals(10, response.files().getFirst().matches().getFirst().startLine());
-        assertEquals("src/file-8.java", response.files().getLast().path());
+        assertEquals("src/file-10.java", response.files().getLast().path());
         assertEquals(List.of("One source was not ready."), response.warnings());
 
-        CodeIntelligenceContracts.RetrievalRequest request = gateway.requests.getFirst();
+        CodeIntelligenceContracts.FileDiscoveryRequest request = gateway.requests.getFirst();
         assertEquals(WORKSPACE_ID, request.workspaceId());
         assertEquals(List.of(SOURCE_ID), request.sourceIds());
         assertEquals(RelevantFilesConstants.RETRIEVAL_MAX_CHUNKS, request.maxChunks());
@@ -280,7 +280,7 @@ class RelevantFilesCoreTest {
 
     private static final class StubGateway extends CodeIntelligenceGateway {
         private final CodeIntelligenceContracts.RetrievalResponse response;
-        private final List<CodeIntelligenceContracts.RetrievalRequest> requests = new ArrayList<>();
+        private final List<CodeIntelligenceContracts.FileDiscoveryRequest> requests = new ArrayList<>();
         private RuntimeException failure;
 
         private StubGateway(CodeIntelligenceContracts.RetrievalResponse response) {
@@ -288,8 +288,8 @@ class RelevantFilesCoreTest {
         }
 
         @Override
-        public CodeIntelligenceContracts.RetrievalResponse retrieve(
-                CodeIntelligenceContracts.RetrievalRequest request) {
+        public CodeIntelligenceContracts.RetrievalResponse retrieveFiles(
+                CodeIntelligenceContracts.FileDiscoveryRequest request) {
             requests.add(request);
             if (failure != null) throw failure;
             return response;

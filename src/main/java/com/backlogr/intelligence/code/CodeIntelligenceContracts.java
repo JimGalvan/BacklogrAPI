@@ -60,6 +60,15 @@ public final class CodeIntelligenceContracts {
             int maxChunks,
             int maxCharacters) {}
 
+    /** V2 file-discovery request, intentionally separate from V1 RetrievalRequest. */
+    public record FileDiscoveryRequest(
+            UUID requestId,
+            UUID workspaceId,
+            List<UUID> sourceIds,
+            String query,
+            int maxChunks,
+            int maxCharacters) {}
+
     public record SourceProfile(
             UUID workspaceId,
             UUID sourceId,

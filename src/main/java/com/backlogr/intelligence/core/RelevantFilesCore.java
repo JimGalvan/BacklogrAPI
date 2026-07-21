@@ -93,8 +93,8 @@ public class RelevantFilesCore {
         }
 
         try {
-            CodeIntelligenceContracts.RetrievalResponse retrieval = codeIntelligenceGateway.retrieve(
-                    new CodeIntelligenceContracts.RetrievalRequest(
+            CodeIntelligenceContracts.RetrievalResponse retrieval = codeIntelligenceGateway.retrieveFiles(
+                    new CodeIntelligenceContracts.FileDiscoveryRequest(
                             UUID.randomUUID(),
                             workspaceId,
                             sourceIds,
@@ -124,7 +124,7 @@ public class RelevantFilesCore {
             List<UUID> sourceIds,
             Map<UUID, Source> sourcesById) {
         List<String> parts = new ArrayList<>();
-        parts.add("contract:v1");
+        parts.add(RelevantFilesConstants.CACHE_CONTRACT);
         parts.add(ticketContext);
         parts.add(Integer.toString(RelevantFilesConstants.RETRIEVAL_MAX_CHUNKS));
         parts.add(Integer.toString(RelevantFilesConstants.RETRIEVAL_MAX_CHARACTERS));

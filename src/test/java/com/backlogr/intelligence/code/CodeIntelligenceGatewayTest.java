@@ -16,6 +16,7 @@ class CodeIntelligenceGatewayTest {
         RecordingClient client = new RecordingClient();
         CodeIntelligenceGateway gateway = new CodeIntelligenceGateway();
         gateway.client = client;
+        gateway.fileDiscoveryClient = client;
         gateway.serviceSecret = "contract-test-secret";
 
         UUID requestId = UUID.randomUUID();
@@ -41,6 +42,28 @@ class CodeIntelligenceGatewayTest {
 
         gateway.getIndexStatus(requestId);
         assertEquals(requestId, client.statusJobId);
+    }
+
+    @Test
+    void sendsServiceCredentialAndFileDiscoveryContractToV2Client() {
+        RecordingClient client = new RecordingClient();
+        CodeIntelligenceGateway gateway = new CodeIntelligenceGateway();
+        gateway.client = client;
+        gateway.fileDiscoveryClient = client;
+        gateway.serviceSecret = "contract-test-secret";
+
+        var request = new CodeIntelligenceContracts.FileDiscoveryRequest(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                List.of(UUID.randomUUID()),
+                "Ticket title and description",
+                20,
+                40_000);
+
+        gateway.retrieveFiles(request);
+
+        assertEquals("Bearer contract-test-secret", client.authorization);
+        assertSame(request, client.fileDiscoveryRequest);
     }
 
     @Test
@@ -75,9 +98,10 @@ class CodeIntelligenceGatewayTest {
         assertEquals(true, response.failure().canRetry());
     }
 
-    private static final class RecordingClient implements CodeIntelligenceClient {
+    private static final class RecordingClient implements CodeIntelligenceClient, FileDiscoveryClient {
         String authorization;
         CodeIntelligenceContracts.IndexRequest indexRequest;
+        CodeIntelligenceContracts.FileDiscoveryRequest fileDiscoveryRequest;
         UUID statusJobId;
 
         @Override
@@ -103,6 +127,15 @@ class CodeIntelligenceGatewayTest {
         @Override
         public CodeIntelligenceContracts.RetrievalResponse retrieve(
                 String authorization, CodeIntelligenceContracts.RetrievalRequest request) {
+            return new CodeIntelligenceContracts.RetrievalResponse(
+                    request.requestId(), request.workspaceId(), List.of(), List.of(), List.of());
+        }
+
+        @Override
+        public CodeIntelligenceContracts.RetrievalResponse retrieve(
+                String authorization, CodeIntelligenceContracts.FileDiscoveryRequest request) {
+            this.authorization = authorization;
+            this.fileDiscoveryRequest = request;
             return new CodeIntelligenceContracts.RetrievalResponse(
                     request.requestId(), request.workspaceId(), List.of(), List.of(), List.of());
         }

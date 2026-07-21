@@ -12,6 +12,10 @@ public class CodeIntelligenceGateway {
     @RestClient
     CodeIntelligenceClient client;
 
+    @Inject
+    @RestClient
+    FileDiscoveryClient fileDiscoveryClient;
+
     @ConfigProperty(name = "code-intelligence.service-secret")
     String serviceSecret;
 
@@ -25,6 +29,11 @@ public class CodeIntelligenceGateway {
 
     public CodeIntelligenceContracts.RetrievalResponse retrieve(CodeIntelligenceContracts.RetrievalRequest request) {
         return client.retrieve(authorization(), request);
+    }
+
+    public CodeIntelligenceContracts.RetrievalResponse retrieveFiles(
+            CodeIntelligenceContracts.FileDiscoveryRequest request) {
+        return fileDiscoveryClient.retrieve(authorization(), request);
     }
 
     private String authorization() {
