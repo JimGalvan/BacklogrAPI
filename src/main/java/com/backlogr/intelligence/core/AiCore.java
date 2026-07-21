@@ -81,27 +81,6 @@ public class AiCore extends BaseCore {
         }
     }
 
-    public Multi<String> generateTestCases(UUID userId, UUID workspaceId, String ticketKey) {
-        TelemetrySpan telemetrySpan = aiTelemetry.start("test_cases", workspaceId, ticketKey);
-        AiService aiService = null;
-        try {
-            TicketPromptContext ticketContext = formatTicketContext(
-                    userId, workspaceId, ticketKey,
-                    SourceGroundingConstants.TEST_CASES_MAX_CHUNKS,
-                    SourceGroundingConstants.TEST_CASES_MAX_CHARACTERS);
-            aiService = getAiService();
-
-            Prompt prompt = Prompt.builder()
-                    .system(SystemPromptConstants.TEST_CASES)
-                    .user(ticketContext.parts())
-                    .build();
-            return telemetrySpan.observe(aiService, aiService.stream(prompt));
-        } catch (RuntimeException exception) {
-            telemetrySpan.recordFailure(aiService, exception);
-            throw exception;
-        }
-    }
-
     public Multi<String> runRefinementAnalysis(UUID userId, UUID workspaceId, String ticketKey) {
         TelemetrySpan telemetrySpan = aiTelemetry.start("refinement", workspaceId, ticketKey);
         AiService aiService = null;
@@ -143,29 +122,7 @@ public class AiCore extends BaseCore {
             int maxChunks,
             int maxCharacters) {
         TicketWithComments ticketWithComments = getTicketWithComments(userId, workspaceId, ticketKey);
-        var ticket = ticketWithComments.ticket();
-        String description = ticketContentFormatter.extractText(ticket.description());
-        String formattedComments = ticketContentFormatter.formatComments(ticketWithComments.comments());
-        String ticketContext = """
-                Ticket title: %s
-
-                Description:
-                %s
-
-                Priority: %s
-
-                Tags: %s
-
-                Comments:
-                %s
-                """.formatted(
-                ticket.title(),
-                description,
-                ticket.priority(),
-                ticket.tags() == null || ticket.tags().isEmpty()
-                        ? "None"
-                        : String.join(", ", ticket.tags()),
-                formattedComments);
+        String ticketContext = ticketContentFormatter.formatTicket(ticketWithComments);
 
         List<UUID> sourceIds = ticketContextCore.selectedReadySourceIds(workspaceId, ticketKey);
         List<AiContentPart> mediaParts = formatImageContext(ticketWithComments);

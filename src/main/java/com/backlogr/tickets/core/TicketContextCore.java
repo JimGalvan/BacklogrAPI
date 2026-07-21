@@ -94,4 +94,15 @@ public class TicketContextCore extends BaseCore {
                 .map(source -> source.id)
                 .toList();
     }
+
+    public boolean hasSelectedSourceStillIndexing(UUID workspaceId, String ticketKey) {
+        Ticket ticket = ticketRepository.findByTicketKeyAndWorkspaceId(ticketKey, workspaceId).orElse(null);
+        if (ticket == null) return false;
+        Set<UUID> selectedIds = new LinkedHashSet<>(
+                ticketContextSourceRepository.findSourceIdsByTicketId(ticket.id));
+        return sourceRepository.findByWorkspaceId(workspaceId).stream()
+                .filter(source -> selectedIds.contains(source.id))
+                .anyMatch(source -> source.status == com.backlogr.sources.domain.SourceStatus.CONNECTED
+                        || source.status == com.backlogr.sources.domain.SourceStatus.PROFILING);
+    }
 }

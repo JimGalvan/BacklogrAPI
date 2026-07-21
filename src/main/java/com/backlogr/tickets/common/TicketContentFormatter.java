@@ -1,6 +1,7 @@
 package com.backlogr.tickets.common;
 
 import com.backlogr.tickets.domain.dto.TicketCommentResponse;
+import com.backlogr.tickets.domain.dto.TicketWithComments;
 import com.backlogr.tickets.domain.RichTextContent;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -13,6 +14,30 @@ import java.util.stream.IntStream;
 /** Converts normalized ticket descriptions and comments into prompt-safe plain text. */
 @ApplicationScoped
 public class TicketContentFormatter {
+
+    public String formatTicket(TicketWithComments ticketWithComments) {
+        var ticket = ticketWithComments.ticket();
+        return """
+                Ticket title: %s
+
+                Description:
+                %s
+
+                Priority: %s
+
+                Tags: %s
+
+                Comments:
+                %s
+                """.formatted(
+                ticket.title(),
+                extractText(ticket.description()),
+                ticket.priority(),
+                ticket.tags() == null || ticket.tags().isEmpty()
+                        ? "None"
+                        : String.join(", ", ticket.tags()),
+                formatComments(ticketWithComments.comments()));
+    }
 
     public String formatComments(List<TicketCommentResponse> comments) {
         if (comments == null || comments.isEmpty()) return "No comments.";

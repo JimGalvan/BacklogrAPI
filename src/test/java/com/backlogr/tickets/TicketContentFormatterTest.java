@@ -3,13 +3,19 @@ package com.backlogr.tickets;
 import com.backlogr.intelligence.domain.SystemPromptConstants;
 import com.backlogr.tickets.common.TicketContentFormatter;
 import com.backlogr.tickets.domain.RichTextContent;
+import com.backlogr.connections.domain.Provider;
+import com.backlogr.tickets.domain.TicketPriority;
+import com.backlogr.tickets.domain.TicketStatus;
+import com.backlogr.tickets.domain.dto.TicketAggregateResponse;
 import com.backlogr.tickets.domain.dto.TicketCommentResponse;
+import com.backlogr.tickets.domain.dto.TicketWithComments;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -47,6 +53,38 @@ class TicketContentFormatterTest {
     }
 
     @Test
+    void formatsTicketContextWithoutProviderOrConnectionDetails() {
+        TicketAggregateResponse ticket = new TicketAggregateResponse(
+                UUID.randomUUID(),
+                "backlogr:demo#42",
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "backlogr/demo",
+                "Relevant files",
+                Provider.GITHUB,
+                "https://github.com/backlogr/demo/issues/42",
+                RichTextContent.markdown("Find related code."),
+                List.of(),
+                TicketStatus.TODO,
+                TicketPriority.HIGH,
+                null,
+                null,
+                List.of("mvp"),
+                Instant.parse("2026-07-20T12:00:00Z"),
+                Instant.parse("2026-07-20T12:05:00Z"));
+
+        String formatted = formatter.formatTicket(new TicketWithComments(ticket, List.of()));
+
+        assertTrue(formatted.contains("Ticket title: Relevant files"));
+        assertTrue(formatted.contains("Description:\nFind related code."));
+        assertTrue(formatted.contains("Priority: HIGH"));
+        assertTrue(formatted.contains("Tags: mvp"));
+        assertTrue(formatted.contains("Comments:\nNo comments."));
+        assertFalse(formatted.contains("GITHUB"));
+        assertFalse(formatted.contains("backlogr:demo#42"));
+    }
+
+    @Test
     void preservesNativeMarkdownAndCommentMetadataForAiPrompts() {
         String markdown = "### Description\n\nUse `marked` and keep [the link](https://example.com).";
         TicketCommentResponse comment = new TicketCommentResponse(
@@ -69,8 +107,7 @@ class TicketContentFormatterTest {
         String prompts = String.join("\n",
                 SystemPromptConstants.TLDR,
                 SystemPromptConstants.REFINEMENT_ANALYSIS,
-                SystemPromptConstants.REFINEMENT_REVIEWER,
-                SystemPromptConstants.TEST_CASES);
+                SystemPromptConstants.REFINEMENT_REVIEWER);
 
         assertFalse(prompts.contains("Jira"));
         assertFalse(prompts.contains("digital menus"));
@@ -81,7 +118,6 @@ class TicketContentFormatterTest {
         assertTrue(SystemPromptConstants.REFINEMENT_REVIEWER.contains("refinementAnalysis"));
         assertTrue(SystemPromptConstants.REFINEMENT_REVIEWER.contains("plain-text list"));
         assertFalse(SystemPromptConstants.REFINEMENT_REVIEWER.contains("analysis in JSON format"));
-        assertTrue(SystemPromptConstants.TEST_CASES.contains("priority, tags, and comments"));
     }
 
     private JsonNode document(String text) throws Exception {

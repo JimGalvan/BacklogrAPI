@@ -50,5 +50,6 @@ src/main/resources/privateKey.pem
 !/docs/MVP_TICKET_11_BOUNDED_CONTEXT_PACKAGES.md
 !/docs/MILESTONE_1_GITHUB_ISSUE_AI.md
 !/docs/MILESTONE_2_CODE_GROUNDED_AI.md
+!/docs/MILESTONE_3_REFINEMENT_FINDINGS_AND_RELEVANT_FILES.md
 /backlogr-dev.pre-nullable-credentials.db
 /github-private-key.pem

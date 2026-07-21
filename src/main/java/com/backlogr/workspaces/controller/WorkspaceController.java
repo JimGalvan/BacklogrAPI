@@ -1,6 +1,8 @@
 package com.backlogr.workspaces.controller;
 
 import com.backlogr.common.BaseController;
+import com.backlogr.intelligence.core.RelevantFilesCore;
+import com.backlogr.intelligence.domain.dto.RelevantFilesResponse;
 import com.backlogr.tickets.core.TicketCore;
 import com.backlogr.tickets.core.TicketContextCore;
 import com.backlogr.workspaces.core.WorkspaceCore;
@@ -56,6 +58,9 @@ public class WorkspaceController extends BaseController {
 
     @Inject
     TicketContextCore ticketContextCore;
+
+    @Inject
+    RelevantFilesCore relevantFilesCore;
 
 
     @POST
@@ -208,6 +213,24 @@ public class WorkspaceController extends BaseController {
             @Valid UpdateTicketContextSourcesRequest request) {
         return toResponse(ticketContextCore.replaceSources(
                 authenticatedUserId(), workspaceId, ticketKey, request));
+    }
+
+    @GET
+    @Path("/{workspaceId}/tickets/{ticketKey}/context/relevant-files")
+    @Operation(
+            summary = "Get indexed files relevant to a ticket",
+            description = "Returns grouped excerpts from the ticket's selected ready sources.")
+    @APIResponses({
+        @APIResponse(responseCode = HttpStatus.OK, description = HttpStatus.Description.OK,
+            content = @Content(schema = @Schema(implementation = RelevantFilesResponse.class))),
+        @APIResponse(responseCode = HttpStatus.FORBIDDEN, description = HttpStatus.Description.FORBIDDEN),
+        @APIResponse(responseCode = HttpStatus.NOT_FOUND, description = HttpStatus.Description.NOT_FOUND)
+    })
+    public Response getRelevantFiles(
+            @PathParam("workspaceId") UUID workspaceId,
+            @PathParam("ticketKey") String ticketKey) {
+        return toResponse(relevantFilesCore.getRelevantFiles(
+                authenticatedUserId(), workspaceId, ticketKey));
     }
 
     @DELETE

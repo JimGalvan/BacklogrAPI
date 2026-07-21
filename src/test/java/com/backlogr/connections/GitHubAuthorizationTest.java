@@ -207,6 +207,14 @@ class GitHubAuthorizationTest {
                 .body("[0].body.content", containsString("Keep the **Markdown** intact."));
 
         given().auth().oauth2(token).urlEncodingEnabled(false)
+                .get("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey
+                        + "/context/relevant-files")
+                .then().statusCode(200)
+                .body("grounding", equalTo("TICKET"))
+                .body("files", hasSize(0))
+                .body("warnings", hasSize(0));
+
+        given().auth().oauth2(token).urlEncodingEnabled(false)
                 .get("/api/v1/workspaces/" + workspaceId + "/tickets/" + encodedTicketKey + "/context/sources")
                 .then().statusCode(200)
                 .body("$", hasSize(0));

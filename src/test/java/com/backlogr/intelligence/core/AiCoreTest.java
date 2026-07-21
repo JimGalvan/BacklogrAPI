@@ -45,15 +45,12 @@ class AiCoreTest {
     private static final String TICKET_KEY = "backlogr:demo#42";
 
     @Test
-    void orchestratesAllThreeMvpOperationsWithDeterministicAi() throws Exception {
+    void orchestratesBothMvpAiOperationsWithDeterministicAi() throws Exception {
         StubAiService aiService = new StubAiService();
         AiCore core = core(Result.ok(githubIssue()), Optional.of(aiService));
 
         assertEquals(List.of("model-output"),
                 core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY)
-                        .collect().asList().await().indefinitely());
-        assertEquals(List.of("model-output"),
-                core.generateTestCases(USER_ID, WORKSPACE_ID, TICKET_KEY)
                         .collect().asList().await().indefinitely());
         assertEquals(List.of("model-output"),
                 core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY)
@@ -68,12 +65,8 @@ class AiCoreTest {
         assertFalse(tldrContext.contains("Provider: GITHUB"));
         assertFalse(tldrContext.contains(TICKET_KEY));
 
-        String testCaseContext = userMessage(aiService.streamedPrompts.get(1));
-        assertTrue(testCaseContext.contains("Priority: HIGH"));
-        assertTrue(testCaseContext.contains("Tags: mvp, ai"));
-
         assertEquals(1, aiService.askedPrompts.size());
-        String reviewerContext = userMessage(aiService.streamedPrompts.get(2));
+        String reviewerContext = userMessage(aiService.streamedPrompts.get(1));
         assertTrue(reviewerContext.contains("First-pass findings to review"));
         assertTrue(reviewerContext.contains("SUMMARY: Ready for review"));
     }
@@ -97,7 +90,7 @@ class AiCoreTest {
 
         WebApplicationException exception = assertThrows(
                 WebApplicationException.class,
-                () -> core.generateTestCases(USER_ID, WORKSPACE_ID, TICKET_KEY));
+                () -> core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY));
 
         assertEquals(503, exception.getResponse().getStatus());
     }
@@ -138,10 +131,9 @@ class AiCoreTest {
                 retrieval);
 
         core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
-        core.generateTestCases(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
         core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
 
-        assertEquals(3, coreGateway(core).requests.size());
+        assertEquals(2, coreGateway(core).requests.size());
         for (Prompt prompt : aiService.streamedPrompts) {
             String context = userMessage(prompt);
             assertTrue(context.contains("Selected source context"));
@@ -197,14 +189,12 @@ class AiCoreTest {
         AiCore core = core(Result.ok(githubIssue(descriptionMedia, commentMedia)), Optional.of(aiService));
 
         core.getTlDr(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
-        core.generateTestCases(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
         core.runRefinementAnalysis(USER_ID, WORKSPACE_ID, TICKET_KEY).collect().asList().await().indefinitely();
 
         List<Prompt> prompts = List.of(
                 aiService.streamedPrompts.get(0),
-                aiService.streamedPrompts.get(1),
                 aiService.askedPrompts.getFirst(),
-                aiService.streamedPrompts.get(2));
+                aiService.streamedPrompts.get(1));
         for (Prompt prompt : prompts) {
             List<AiContentPart.Image> images = userImages(prompt);
             assertEquals(5, images.size());
