@@ -52,13 +52,15 @@ class RefinementFindingsParserTest {
                 ticket(),
                 List.of(new SourceEvidence(
                         sourceId, "backlogr-api", "src/TicketController.java", false)),
-                1);
+                List.of("https://example.com/screenshot.png"));
 
         assertEquals(Grounding.TICKET_AND_CODE, response.grounding());
         assertEquals("RF-01", response.findings().getFirst().id());
         assertEquals(List.of(EvidenceType.COMMENT, EvidenceType.IMAGE, EvidenceType.SOURCE_FILE),
                 response.findings().getFirst().evidence().stream().map(evidence -> evidence.type()).toList());
         assertEquals(sourceId, response.findings().getFirst().evidence().get(2).sourceId());
+        assertEquals("https://example.com/screenshot.png",
+                response.findings().getFirst().evidence().get(1).imageUrl());
     }
 
     @Test
@@ -80,7 +82,7 @@ class RefinementFindingsParserTest {
                 Grounding.TICKET,
                 ticket(),
                 List.of(),
-                0);
+                List.of());
 
         assertEquals(List.of(), response.findings());
         assertEquals("No significant refinement gaps found.", response.summary());
@@ -90,7 +92,7 @@ class RefinementFindingsParserTest {
     void reportsTemporaryUnavailabilityWhenOutputHasNoJson() {
         WebApplicationException exception = assertThrows(
                 WebApplicationException.class,
-                () -> parser.parse("not json", Grounding.TICKET, ticket(), List.of(), 0));
+                () -> parser.parse("not json", Grounding.TICKET, ticket(), List.of(), List.of()));
 
         assertEquals(503, exception.getResponse().getStatus());
     }
@@ -101,7 +103,7 @@ class RefinementFindingsParserTest {
                 WebApplicationException.class,
                 () -> parser.parse(
                         "AI service is currently unavailable. Please try again later.",
-                        Grounding.TICKET, ticket(), List.of(), 0));
+                        Grounding.TICKET, ticket(), List.of(), List.of()));
 
         assertEquals(503, exception.getResponse().getStatus());
     }
@@ -128,7 +130,7 @@ class RefinementFindingsParserTest {
 
                 Let me know if you need anything else.
                 """,
-                Grounding.TICKET, ticket(), List.of(), 0);
+                Grounding.TICKET, ticket(), List.of(), List.of());
 
         assertEquals(1, response.findings().size());
         assertEquals("RF-01", response.findings().getFirst().id());
@@ -153,7 +155,7 @@ class RefinementFindingsParserTest {
 
         RefinementFindingsResponse response = parser.parse(
                 "{\"summary\":\"Several gaps.\",\"findings\":[" + findings + "]}",
-                Grounding.TICKET, ticket(), List.of(), 0);
+                Grounding.TICKET, ticket(), List.of(), List.of());
 
         assertEquals(5, response.findings().size());
         assertEquals("RF-01", response.findings().getFirst().id());

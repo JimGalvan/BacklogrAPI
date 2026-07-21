@@ -195,7 +195,7 @@ public class AiCore extends BaseCore {
                     ticketContext.grounding(),
                     ticketContext.ticket(),
                     ticketContext.sourceEvidence(),
-                    ticketContext.imageCount());
+                    ticketContext.imageUrls());
             insightCache.put(
                     InsightCacheConstants.REFINEMENT_FINDINGS,
                     cacheKey,
@@ -447,6 +447,13 @@ public class AiCore extends BaseCore {
             parts.add(AiContentPart.text(textContent));
             parts.addAll(mediaParts);
             return List.copyOf(parts);
+        }
+
+        private List<String> imageUrls() {
+            return mediaParts.stream()
+                    .filter(part -> part instanceof AiContentPart.Image)
+                    .map(part -> ((AiContentPart.Image) part).url())
+                    .toList();
         }
     }
 

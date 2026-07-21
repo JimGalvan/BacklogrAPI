@@ -36,7 +36,7 @@ public class RefinementFindingsParser {
             Grounding grounding,
             TicketWithComments ticket,
             List<SourceEvidence> availableSources,
-            int imageCount) {
+            List<String> imageUrls) {
         try {
             DraftResponse draft = objectMapper.readValue(extractJsonObject(raw), DraftResponse.class);
             Set<String> commentIds = ticket.comments().stream()
@@ -46,7 +46,7 @@ public class RefinementFindingsParser {
             for (DraftFinding finding : safe(draft.findings())) {
                 RefinementFinding validated = validate(
                         finding, findings.size() + 1, grounding,
-                        commentIds, availableSources, imageCount);
+                        commentIds, availableSources, safe(imageUrls));
                 if (validated != null) findings.add(validated);
                 if (findings.size() == MAX_FINDINGS) break;
             }
@@ -71,7 +71,7 @@ public class RefinementFindingsParser {
             Grounding grounding,
             Set<String> commentIds,
             List<SourceEvidence> availableSources,
-            int imageCount) {
+            List<String> imageUrls) {
         Category category = enumValue(Category.class, draft.category());
         String title = text(draft.title());
         String problem = text(draft.problem());
@@ -82,7 +82,7 @@ public class RefinementFindingsParser {
                 || verification == null || change == null) return null;
 
         List<Evidence> evidence = safe(draft.evidence()).stream()
-                .map(item -> validate(item, grounding, commentIds, availableSources, imageCount))
+                .map(item -> validate(item, grounding, commentIds, availableSources, imageUrls))
                 .filter(item -> item != null)
                 .toList();
         if (evidence.isEmpty()) return null;
@@ -97,20 +97,21 @@ public class RefinementFindingsParser {
             Grounding grounding,
             Set<String> commentIds,
             List<SourceEvidence> availableSources,
-            int imageCount) {
+            List<String> imageUrls) {
         EvidenceType type = enumValue(EvidenceType.class, draft.type());
         String label = text(draft.label());
         String excerpt = text(draft.excerpt());
         if (type == null || label == null || excerpt == null) return null;
 
         return switch (type) {
-            case TICKET_DESCRIPTION -> new Evidence(type, label, excerpt, null, null, null, null, null);
+            case TICKET_DESCRIPTION -> new Evidence(type, label, excerpt, null, null, null, null, null, null);
             case COMMENT -> commentIds.contains(draft.commentId())
-                    ? new Evidence(type, label, excerpt, draft.commentId(), null, null, null, null)
+                    ? new Evidence(type, label, excerpt, draft.commentId(), null, null, null, null, null)
                     : null;
             case IMAGE -> draft.imageNumber() != null
-                    && draft.imageNumber() > 0 && draft.imageNumber() <= imageCount
-                    ? new Evidence(type, label, excerpt, draft.commentId(), draft.imageNumber(), null, null, null)
+                    && draft.imageNumber() > 0 && draft.imageNumber() <= imageUrls.size()
+                    ? new Evidence(type, label, excerpt, draft.commentId(), draft.imageNumber(),
+                            imageUrls.get(draft.imageNumber() - 1), null, null, null)
                     : null;
             case SOURCE_FILE -> grounding == Grounding.TICKET_AND_CODE
                     ? sourceFileEvidence(draft, label, excerpt, availableSources)
@@ -133,7 +134,7 @@ public class RefinementFindingsParser {
                 .filter(source -> draft.sourceName() == null || draft.sourceName().equals(source.sourceName()))
                 .findFirst()
                 .map(source -> new Evidence(
-                        EvidenceType.SOURCE_FILE, label, excerpt, null, null,
+                        EvidenceType.SOURCE_FILE, label, excerpt, null, null, null,
                         source.sourceId(), source.sourceName(), source.path()))
                 .orElse(null);
     }
@@ -149,7 +150,7 @@ public class RefinementFindingsParser {
                 .filter(source -> source.profile() && sourceName.equals(source.sourceName()))
                 .findFirst()
                 .map(source -> new Evidence(
-                        EvidenceType.SOURCE_PROFILE, label, excerpt, null, null,
+                        EvidenceType.SOURCE_PROFILE, label, excerpt, null, null, null,
                         source.sourceId(), source.sourceName(), null))
                 .orElse(null);
     }

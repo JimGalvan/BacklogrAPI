@@ -57,6 +57,7 @@ public record RefinementFindingsResponse(
             String excerpt,
             String commentId,
             Integer imageNumber,
+            String imageUrl,
             UUID sourceId,
             String sourceName,
             String path) {
